@@ -1,0 +1,23 @@
+{
+  "name": "Nota de Remisión POS",
+  "short_name": "Nota Digital",
+  "description": "Punto de venta, inventario y notas de remisión",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4F6FA",
+  "theme_color": "#2B3A8F",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1055/1055646.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1055/1055646.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
