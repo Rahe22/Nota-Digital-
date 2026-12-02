@@ -959,7 +959,6 @@ function cerrarEscaner() {
 }
 
 function onCodigoEscaneado(decodedText) {
-  // Si ya hay un producto esperando que el usuario toque el botón, ignorar nuevas lecturas
   if (escanerPausadoPorConfirmacion) return;
 
   const codigo = normalizarCodigo(decodedText);
@@ -979,7 +978,6 @@ function onCodigoEscaneado(decodedText) {
     return;
   }
 
-  // Pausamos lecturas y mostramos la tarjeta con el botón "Agregar a la nota"
   escanerPausadoPorConfirmacion = true;
   productoEscaneadoPendiente = producto;
   feedbackLecturaExitosa();
@@ -1143,6 +1141,62 @@ function cerrarCatalogo() {
   document.getElementById('overlayCatalogo').style.display = 'none';
 }
 
+function editarProductoCatalogo(id) {
+  const prod = catalogo.find(function(c) {
+    return c.id === id;
+  });
+  if (!prod) return;
+
+  const nuevoNombreRaw = prompt('Editar nombre del producto:', prod.nombre);
+  if (nuevoNombreRaw === null) return;
+  const nuevoNombre = nuevoNombreRaw.trim();
+  if (!nuevoNombre) {
+    mostrarToast('⚠️ El nombre no puede quedar vacío');
+    return;
+  }
+
+  const duplicadoNombre = catalogo.find(function(c) {
+    return c.id !== id && normalizarTexto(c.nombre) === normalizarTexto(nuevoNombre);
+  });
+  if (duplicadoNombre) {
+    mostrarToast('⚠️ Ya existe otro producto llamado "' + duplicadoNombre.nombre + '"');
+    return;
+  }
+
+  const nuevoPrecioRaw = prompt(
+    'Editar precio unitario ($) para "' + nuevoNombre + '"\n(Deja vacío si no tiene precio fijo):',
+    prod.precioUnitario || ''
+  );
+  if (nuevoPrecioRaw === null) return;
+  const nuevoPrecio = limpiarNumero(nuevoPrecioRaw.trim());
+
+  const nuevoCodigoRaw = prompt(
+    'Editar clave / código de barras de "' + nuevoNombre + '":',
+    prod.codigo || ''
+  );
+  if (nuevoCodigoRaw === null) return;
+  const nuevoCodigo = normalizarCodigo(nuevoCodigoRaw);
+
+  if (nuevoCodigo) {
+    const duplicadoCodigo = catalogo.find(function(c) {
+      return c.id !== id && normalizarCodigo(c.codigo) === nuevoCodigo;
+    });
+    if (duplicadoCodigo) {
+      mostrarToast('⚠️ El código "' + nuevoCodigo + '" ya lo usa "' + duplicadoCodigo.nombre + '"');
+      return;
+    }
+  }
+
+  prod.nombre = nuevoNombre;
+  prod.precioUnitario = nuevoPrecio;
+  prod.codigo = nuevoCodigo || prod.codigo || generarCodigoProducto();
+
+  guardarCatalogo();
+  renderizarCatalogo();
+  renderizarInventario();
+  mostrarToast('Producto actualizado ✓');
+}
+
 function renderizarCatalogo() {
   const busquedaEl = document.getElementById('catalogoBusqueda');
   const busqueda = busquedaEl ? normalizarTexto(busquedaEl.value) : '';
@@ -1203,6 +1257,17 @@ function renderizarCatalogo() {
       mostrarToast('"' + prod.nombre + '" agregado a la nota ✓');
     });
 
+    const btnEdit = document.createElement('button');
+    btnEdit.type = 'button';
+    btnEdit.className = 'btn-cat-delete';
+    btnEdit.style.background = '#EEF0FF';
+    btnEdit.style.color = '#2B3A8F';
+    btnEdit.title = 'Editar producto';
+    btnEdit.textContent = '✏️';
+    btnEdit.addEventListener('click', function() {
+      editarProductoCatalogo(prod.id);
+    });
+
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
     btnDel.className = 'btn-cat-delete';
@@ -1219,6 +1284,7 @@ function renderizarCatalogo() {
 
     div.appendChild(info);
     div.appendChild(btnAdd);
+    div.appendChild(btnEdit);
     div.appendChild(btnDel);
     lista.appendChild(div);
   });
