@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>Nota de Remisión</title>
   <link rel="stylesheet" href="style.css" />
+
+  <!-- PWA / Configuración para iPhone y iPad -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#2B3A8F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nota Digital">
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/1055/1055646.png">
+
   <!-- Librería ligera para escanear códigos de barras y QR con la cámara -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <!-- Librería ligera para generar códigos de barras lineales compactos -->
@@ -564,5 +573,14 @@
   <div class="toast" id="toast"></div>
 
   <script src="script.js"></script>
+
+  <!-- Registro del Service Worker para PWA -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
