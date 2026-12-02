@@ -1540,9 +1540,18 @@ html, body {
 }
 
 /* =============================================
-   IMPRESIÓN TÉRMICA 58MM (NOTA Y ETIQUETA)
+   IMPRESIÓN TÉRMICA 58MM (TICKET LIMPIO Y ETIQUETA)
 ============================================= */
+#ticketTermicoPrint {
+  display: none;
+}
+
 @media print {
+  @page {
+    margin: 0;
+    size: 58mm auto;
+  }
+
   .navbar,
   .acciones-container,
   .btn-menu,
@@ -1556,8 +1565,36 @@ html, body {
     display: none !important;
   }
 
-  /* Modo normal: imprimir nota de remisión */
-  body:not(.imprimiendo-etiqueta) .overlay {
+  /* Modo ticket térmico limpio de 58mm (32 caracteres) */
+  body.imprimiendo-ticket * {
+    visibility: hidden !important;
+  }
+
+  body.imprimiendo-ticket #ticketTermicoPrint,
+  body.imprimiendo-ticket #ticketTermicoPrint * {
+    visibility: visible !important;
+  }
+
+  body.imprimiendo-ticket #ticketTermicoPrint {
+    display: block !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 58mm !important;
+    max-width: 58mm !important;
+    padding: 4px 6px !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Courier New', Courier, monospace !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+
+  /* Modo respaldo normal */
+  body:not(.imprimiendo-etiqueta):not(.imprimiendo-ticket) .overlay {
     display: none !important;
   }
 
