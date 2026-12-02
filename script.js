@@ -1063,7 +1063,8 @@ function agregarProductoEscaneadoANota(prodCatalogo) {
   recalcularTotales();
   guardarNotaActual();
 }
-
+// --- FIN BLOQUE A ---
+// --- INICIO BLOQUE B ---
 // ─────────────────────────────────────────────
 // ETIQUETAS IMPRIMIBLES (CÓDIGO DE BARRAS LINEAL)
 // ─────────────────────────────────────────────
@@ -1141,7 +1142,7 @@ function cerrarCatalogo() {
   document.getElementById('overlayCatalogo').style.display = 'none';
 }
 
-function editarProductoCatalogo(id) {
+function editarProductoCatalogo(id, incluirStock) {
   const prod = catalogo.find(function(c) {
     return c.id === id;
   });
@@ -1184,6 +1185,18 @@ function editarProductoCatalogo(id) {
     if (duplicadoCodigo) {
       mostrarToast('⚠️ El código "' + nuevoCodigo + '" ya lo usa "' + duplicadoCodigo.nombre + '"');
       return;
+    }
+  }
+
+  if (incluirStock) {
+    const nuevoStockRaw = prompt(
+      'Editar existencias exactas en inventario para "' + nuevoNombre + '":',
+      String(parseFloat(prod.stock) || 0)
+    );
+    if (nuevoStockRaw === null) return;
+    const stockNum = parseFloat(limpiarNumero(nuevoStockRaw.trim()));
+    if (!isNaN(stockNum) && stockNum >= 0) {
+      prod.stock = redondearDosDecimales(stockNum);
     }
   }
 
@@ -1265,7 +1278,7 @@ function renderizarCatalogo() {
     btnEdit.title = 'Editar producto';
     btnEdit.textContent = '✏️';
     btnEdit.addEventListener('click', function() {
-      editarProductoCatalogo(prod.id);
+      editarProductoCatalogo(prod.id, false);
     });
 
     const btnDel = document.createElement('button');
@@ -1536,7 +1549,7 @@ function renderizarInventario() {
         '<button type="button" class="inv-btn entrada">+10</button>' +
         '<button type="button" class="inv-btn">🔔 Mín: ' + minimo + '</button>' +
         '<button type="button" class="inv-btn etiqueta">🏷️ Etiqueta</button>' +
-        '<button type="button" class="inv-btn usar">Editar</button>' +
+        '<button type="button" class="inv-btn usar">✏️ Editar</button>' +
       '</div>';
 
     const botones = card.querySelectorAll('.inv-btn');
@@ -1556,12 +1569,7 @@ function renderizarInventario() {
       abrirEtiquetaProducto(item);
     });
     botones[5].addEventListener('click', function() {
-      document.getElementById('invNombreInput').value = item.nombre;
-      const codEl = document.getElementById('invCodigoInput');
-      if (codEl) codEl.value = item.codigo || '';
-      document.getElementById('invStockInput').value = stock;
-      document.getElementById('invPrecioInput').value = item.precioUnitario || '';
-      document.getElementById('invStockInput').focus();
+      editarProductoCatalogo(item.id, true);
     });
 
     lista.appendChild(card);
@@ -2358,3 +2366,5 @@ function actualizarPantallaGastos() {
     lista.appendChild(item);
   });
 }
+// --- FIN BLOQUE B ---
+
