@@ -1,3 +1,4 @@
+// --- INICIO BLOQUE A ---
 // =============================================
 // NOTA DE REMISIÓN — script.js
 // Vanilla HTML + CSS + JavaScript puro
@@ -669,7 +670,7 @@ function actualizarEstadoCobrada() {
 
   document.getElementById('btnGuardarPendiente').style.display = cobrada ? 'none' : 'flex';
   const btnCobrar = document.getElementById('btnCobrar');
-  btnCobrar.innerHTML = cobrada ? '🔄 REIMPRIMIR / COMPARTIR' : '🖨️ COBRAR E IMPRIMIR';
+  btnCobrar.innerHTML = cobrada ? '🔄 REIMPRIMIR TICKET 58MM' : '🖨️ COBRAR E IMPRIMIR';
 }
 
 // ─────────────────────────────────────────────
@@ -731,8 +732,108 @@ function accionGuardarPendiente() {
 }
 
 // ─────────────────────────────────────────────
-// COBRAR, INVENTARIO, COMPARTIR E IMPRIMIR
+// IMPRESIÓN TÉRMICA LIMPIA 58MM + COBRAR + COMPARTIR
 // ─────────────────────────────────────────────
+function generarTextoTicketTermico58mm(nota) {
+  const MAX_CARACTERES = 32;
+  const centrar = function(t) {
+    const limpio = String(t || '').trim();
+    if (limpio.length >= MAX_CARACTERES) return limpio.substring(0, MAX_CARACTERES);
+    return ' '.repeat(Math.floor((MAX_CARACTERES - limpio.length) / 2)) + limpio;
+  };
+  const alinear = function(izq, der) {
+    const d = String(der || '');
+    const i = String(izq || '');
+    const disponible = MAX_CARACTERES - d.length;
+    if (disponible <= 1) return (i + ' ' + d).substring(0, MAX_CARACTERES);
+    if (i.length >= disponible) return i.substring(0, disponible - 1) + ' ' + d;
+    return i + ' '.repeat(disponible - i.length) + d;
+  };
+
+  const productosArr = Array.isArray(nota.productos) ? nota.productos : [];
+  const subtotal = productosArr.reduce(function(s, p) {
+    return s + (parseFloat(p.cantidad) || 0) * (parseFloat(p.precioUnitario) || 0);
+  }, 0);
+  const iva = nota.ivaActivo ? subtotal * 0.16 : 0;
+  const total = subtotal + iva;
+  const anticipo = parseFloat(nota.anticipo) || 0;
+  const saldo = Math.max(0, total - anticipo);
+  const productos = productosArr.filter(function(p) {
+    return p.descripcion && p.descripcion.trim();
+  });
+
+  let t = '';
+  t += centrar((config.nombre || 'NOTA DE REMISIÓN').toUpperCase()) + '\n';
+  t += centrar('Nota de Remisión') + '\n';
+  t += centrar('Folio: #' + String(nota.numero).padStart(4, '0')) + '\n';
+  t += centrar('Fecha: ' + formatDate(nota.cliente && nota.cliente.fecha)) + '\n';
+  t += '--------------------------------\n';
+  t += 'Cliente: ' + ((nota.cliente && nota.cliente.nombre) ? nota.cliente.nombre : 'Público en General').toUpperCase() + '\n';
+  if (nota.cliente && nota.cliente.telefono) {
+    t += 'Tel: ' + nota.cliente.telefono + '\n';
+  }
+  if (nota.cliente && nota.cliente.vendedor) {
+    t += 'Vend: ' + nota.cliente.vendedor + '\n';
+  }
+  t += '--------------------------------\n';
+
+  productos.forEach(function(p) {
+    const cant = parseFloat(p.cantidad) || 1;
+    const precio = parseFloat(p.precioUnitario) || 0;
+    const imp = cant * precio;
+    t += p.descripcion.trim().toUpperCase() + '\n';
+    t += alinear('  ' + cant + ' x $' + precio.toFixed(2), '$' + imp.toFixed(2)) + '\n';
+  });
+
+  t += '--------------------------------\n';
+  t += alinear('SUBTOTAL:', '$' + subtotal.toFixed(2)) + '\n';
+  if (nota.ivaActivo) {
+    t += alinear('I.V.A. (16%):', '$' + iva.toFixed(2)) + '\n';
+  }
+  t += alinear('TOTAL:', '$' + total.toFixed(2)) + '\n';
+
+  if (anticipo > 0) {
+    t += alinear('ANTICIPO:', '$' + anticipo.toFixed(2)) + '\n';
+    t += alinear(saldo > 0 ? 'SALDO PEND:' : 'LIQUIDADO:', '$' + saldo.toFixed(2)) + '\n';
+  }
+
+  t += '--------------------------------\n';
+  t += 'Pago: ' + (nota.metodoPago === 'transferencia' ? 'Transferencia' : 'Efectivo') + '\n';
+  if (nota.observaciones && nota.observaciones.trim()) {
+    t += 'Obs: ' + nota.observaciones.trim() + '\n';
+  }
+  t += '\n' + centrar(config.mensaje || 'Gracias por su compra.') + '\n\n\n';
+  return t;
+}
+
+function imprimirTicket58mm(notaAImprimir, callbackDespues) {
+  const nota = notaAImprimir || notaActual;
+  let contenedorTicket = document.getElementById('ticketTermicoPrint');
+  if (!contenedorTicket) {
+    contenedorTicket = document.createElement('pre');
+    contenedorTicket.id = 'ticketTermicoPrint';
+    document.body.appendChild(contenedorTicket);
+  }
+
+  contenedorTicket.textContent = generarTextoTicketTermico58mm(nota);
+  document.body.classList.add('imprimiendo-ticket');
+
+  let finalizado = false;
+  const limpiarYContinuar = function() {
+    if (finalizado) return;
+    finalizado = true;
+    window.removeEventListener('afterprint', limpiarYContinuar);
+    document.body.classList.remove('imprimiendo-ticket');
+    if (typeof callbackDespues === 'function') {
+      callbackDespues();
+    }
+  };
+
+  window.addEventListener('afterprint', limpiarYContinuar);
+  window.print();
+  setTimeout(limpiarYContinuar, 1200);
+}
+
 function accionCobrar() {
   const esReimpresion = !!notaActual.cobrada;
   const num = String(notaActual.numero).padStart(4, '0');
@@ -760,24 +861,17 @@ function accionCobrar() {
 
     mostrarToast('Nota #' + num + ' cobrada ✓');
   } else {
-    mostrarToast('Reimprimiendo nota #' + num);
+    mostrarToast('Reimprimiendo ticket #' + num);
   }
 
   setTimeout(function() {
     if (!esReimpresion) {
-      let yaCreoSiguiente = false;
-      const prepararSiguiente = function() {
-        if (yaCreoSiguiente) return;
-        yaCreoSiguiente = true;
-        window.removeEventListener('afterprint', prepararSiguiente);
+      imprimirTicket58mm(notaActual, function() {
         crearNuevaNota();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
-      window.addEventListener('afterprint', prepararSiguiente);
-      window.print();
-      setTimeout(prepararSiguiente, 1200);
+      });
     } else {
-      window.print();
+      imprimirTicket58mm(notaActual);
     }
   }, 150);
 }
@@ -1841,6 +1935,7 @@ function renderizarHistorial(filtro) {
       '</div>' +
       '<div class="item-card-actions">' +
       '<button type="button" class="btn-card-action btn-abrir-nota">Abrir</button>' +
+      '<button type="button" class="btn-card-action btn-print-nota">🖨️ Ticket</button>' +
       '<button type="button" class="btn-card-action wa btn-wa-nota">WhatsApp</button>' +
       '<button type="button" class="btn-card-action danger btn-del-nota">Borrar</button>' +
       '</div>';
@@ -1851,6 +1946,10 @@ function renderizarHistorial(filtro) {
       guardarNotaActual();
       cerrarVista('historial');
       mostrarToast('Nota #' + String(nota.numero).padStart(4, '0') + ' cargada');
+    });
+
+    card.querySelector('.btn-print-nota').addEventListener('click', function() {
+      imprimirTicket58mm(nota);
     });
 
     card.querySelector('.btn-wa-nota').addEventListener('click', function() {
