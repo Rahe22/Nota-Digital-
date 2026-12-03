@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno + Abonos al Cobrar)
+   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno + Abonos + Reportes)
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -23,6 +23,7 @@ let estado = {
   abonos: [],
   gastoCategoria: '⛽ Combustible',
   vistaActual: 'historial',
+  tabReporteActual: 'corte',
   fechaCorte: '',
   escanerInstancia: null,
   escanerActivo: false,
@@ -35,6 +36,13 @@ let estado = {
 /* ─── UTILIDADES ─── */
 function hoyISO() {
   const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function sumarDiasISO(fechaISO, delta) {
+  const partes = (fechaISO || hoyISO()).split('-');
+  const d = new Date(parseInt(partes[0], 10), parseInt(partes[1], 10) - 1, parseInt(partes[2], 10));
+  d.setDate(d.getDate() + delta);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
@@ -588,6 +596,7 @@ function guardarNotaEnHistorial(cobradaFlag) {
   actualizarBadgesPendientes();
   return nota;
 }
+
 /* ─── BLOQUE A: ABONOS PARCIALES Y CANCELACIÓN CON DEVOLUCIÓN ─── */
 function registrarAbonoNota(notaId) {
   const historial = leerStorage(KEYS.NOTAS, []);
@@ -984,8 +993,11 @@ function cerrarMenu() {
 
 function mostrarVista(vista) {
   cerrarMenu();
-  const vistas = ['vistaHistorial', 'vistaInventario', 'vistaGastos', 'vistaClientes', 'vistaFinanzas', 'vistaConfig'];
-  vistas.forEach(v => document.getElementById(v).style.display = 'none');
+  const vistas = ['vistaHistorial', 'vistaInventario', 'vistaGastos', 'vistaClientes', 'vistaReportes', 'vistaConfig'];
+  vistas.forEach(v => {
+    const el = document.getElementById(v);
+    if (el) el.style.display = 'none';
+  });
 
   if (vista === 'pendientes' || vista === 'historial' || vista === 'iva') {
     estado.vistaActual = vista;
@@ -1008,10 +1020,10 @@ function mostrarVista(vista) {
   } else if (vista === 'clientes') {
     renderClientesVista();
     document.getElementById('vistaClientes').style.display = 'flex';
-  } else if (vista === 'finanzas') {
+  } else if (vista === 'reportes' || vista === 'finanzas') {
     if (!estado.fechaCorte) estado.fechaCorte = hoyISO();
-    renderFinanzasVista();
-    document.getElementById('vistaFinanzas').style.display = 'flex';
+    cambiarTabReporte(estado.tabReporteActual || 'corte');
+    document.getElementById('vistaReportes').style.display = 'flex';
   } else if (vista === 'config') {
     const cfg = leerStorage(KEYS.CONFIG, { nombre: '', mensaje: 'Gracias por su compra.', folioInicial: 1, logoUrl: '' });
     document.getElementById('configNombre').value = cfg.nombre || '';
@@ -1028,10 +1040,13 @@ function cerrarVista(nombre) {
     inventario: 'vistaInventario',
     gastos: 'vistaGastos',
     clientes: 'vistaClientes',
-    finanzas: 'vistaFinanzas',
+    reportes: 'vistaReportes',
+    finanzas: 'vistaReportes',
     config: 'vistaConfig',
   };
-  if (mapa[nombre]) document.getElementById(mapa[nombre]).style.display = 'none';
+  if (mapa[nombre] && document.getElementById(mapa[nombre])) {
+    document.getElementById(mapa[nombre]).style.display = 'none';
+  }
 }
 
 function actualizarBadgesPendientes() {
@@ -1475,7 +1490,7 @@ function renderGastosVista() {
   `).join('');
 }
 
-/* ─── CLIENTES Y CORTE DE CAJA DIARIO (EFECTIVO, TRANSFERENCIA Y TARJETA) ─── */
+/* ─── CLIENTES ─── */
 function renderClientesVista() {
   const clientes = leerStorage(KEYS.CLIENTES, []);
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
@@ -1504,6 +1519,21 @@ function renderClientesVista() {
       </div>
     `;
   }).join('');
+}
+
+/* ═══════════════════════════════════════════════════════
+   CENTRO DE REPORTES (4 PESTAÑAS: CORTE, FINANZAS, EXCEL, RESPALDO)
+   ═══════════════════════════════════════════════════════ */
+function cambiarTabReporte(tab) {
+  estado.tabReporteActual = tab;
+  document.querySelectorAll('.reporte-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab);
+  });
+
+  if (tab === 'corte') renderTabCorteCaja();
+  else if (tab === 'finanzas') renderTabFinanzas();
+  else if (tab === 'excel') renderTabExcel();
+  else if (tab === 'respaldo') renderTabRespaldo();
 }
 
 function sumarPorMetodoCorte(ref, metodo, monto) {
@@ -1564,7 +1594,12 @@ function calcularDatosCorte(fechaCorte) {
 
 function cambiarFechaCorte(nuevaFecha) {
   estado.fechaCorte = nuevaFecha || hoyISO();
-  renderFinanzasVista();
+  renderTabCorteCaja();
+}
+
+function moverDiaCorte(delta) {
+  estado.fechaCorte = sumarDiasISO(estado.fechaCorte || hoyISO(), delta);
+  renderTabCorteCaja();
 }
 
 function imprimirCorte58mm() {
@@ -1630,7 +1665,67 @@ function compartirCorteWhatsApp() {
   window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
 }
 
-function renderFinanzasVista() {
+/* ─── PESTAÑA 1: CORTE DE CAJA DIARIO ─── */
+function renderTabCorteCaja() {
+  const corte = calcularDatosCorte(estado.fechaCorte || hoyISO());
+  const esHoy = corte.fechaCorte === hoyISO();
+
+  document.getElementById('reportesBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="reporte-fecha-nav">
+        <button type="button" class="reporte-fecha-btn" onclick="moverDiaCorte(-1)" title="Día anterior">‹</button>
+        <div style="display:flex;align-items:center;gap:6px">
+          <input type="date" id="fechaCorteInput" class="reporte-fecha-input" value="${corte.fechaCorte}" onchange="cambiarFechaCorte(this.value)" />
+          ${!esHoy ? `<button type="button" class="btn-outline-gray" onclick="cambiarFechaCorte('${hoyISO()}')">Hoy</button>` : ''}
+        </div>
+        <button type="button" class="reporte-fecha-btn" onclick="moverDiaCorte(1)" title="Día siguiente">›</button>
+      </div>
+
+      <div class="corte-caja-destacado">
+        <span class="corte-caja-destacado-label">EFECTIVO NETO ESPERADO EN CAJA</span>
+        <span class="corte-caja-destacado-monto">${formatoMoneda(corte.efectivoNetoCaja)}</span>
+        <span class="corte-caja-destacado-sub">Efectivo recibido (${formatoMoneda(corte.efectivoVentas)}) − Gastos del día (${formatoMoneda(corte.gastosDia)})</span>
+      </div>
+
+      <div class="finanzas-resumen">
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">💵 EFECTIVO</span>
+          <span class="finanza-kpi-value" style="color:#27ae60">${formatoMoneda(corte.efectivoVentas)}</span>
+        </div>
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">🏦 TRANSFERENCIAS</span>
+          <span class="finanza-kpi-value" style="color:#2B3A8F">${formatoMoneda(corte.transferenciaVentas)}</span>
+        </div>
+      </div>
+
+      <div class="finanzas-resumen">
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">💳 TARJETA</span>
+          <span class="finanza-kpi-value" style="color:#8e44ad">${formatoMoneda(corte.tarjetaVentas)}</span>
+        </div>
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">💸 GASTOS DÍA</span>
+          <span class="finanza-kpi-value" style="color:#e74c3c">-${formatoMoneda(corte.gastosDia)}</span>
+        </div>
+      </div>
+
+      <div class="card" style="padding:12px 14px">
+        <div class="total-row">
+          <span class="total-label">TOTAL INGRESOS DEL DÍA (TODOS LOS MÉTODOS)</span>
+          <span class="total-value" style="color:#2B3A8F">${formatoMoneda(corte.totalIngresosDia)}</span>
+        </div>
+      </div>
+
+      <div class="historial-acciones">
+        <button type="button" class="btn-cobrar" style="flex:1" onclick="imprimirCorte58mm()">🖨️ Imprimir Corte 58mm</button>
+        <button type="button" class="btn-whatsapp" style="flex:1" onclick="compartirCorteWhatsApp()">📲 Enviar por WhatsApp</button>
+      </div>
+    </div>
+  `;
+}
+
+/* ─── PESTAÑA 2: FINANZAS Y TOP PRODUCTOS ─── */
+function renderTabFinanzas() {
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
   const gastos = leerStorage(KEYS.GASTOS, []);
 
@@ -1644,73 +1739,343 @@ function renderFinanzasVista() {
   const ingresoReal = ventasCobradas + abonosEnPendientes;
   const utilidad = ingresoReal - totalGastos;
 
-  const corte = calcularDatosCorte(estado.fechaCorte || hoyISO());
+  // Top 5 productos más vendidos
+  const prodMap = new Map();
+  historial.forEach(n => {
+    (n.productos || []).forEach(p => {
+      const nombre = (p.nombre || '').trim();
+      if (!nombre) return;
+      const key = nombre.toLowerCase();
+      const cant = parseFloat(p.cantidad) || 0;
+      const imp = cant * (parseFloat(p.precioUnitario) || 0);
+      if (!prodMap.has(key)) prodMap.set(key, { nombre, piezas: 0, total: 0 });
+      const entry = prodMap.get(key);
+      entry.piezas += cant;
+      entry.total += imp;
+    });
+  });
+  const topProds = Array.from(prodMap.values()).sort((a, b) => b.total - a.total).slice(0, 5);
 
-  document.getElementById('finanzasBody').innerHTML = `
-    <div class="card" style="margin-bottom:14px">
-      <div class="seccion-header" style="background:#27ae60">
-        <span class="seccion-icon">🧮</span>
-        <span class="seccion-title">CORTE DE CAJA DIARIO</span>
+  const topProdsHTML = topProds.length
+    ? topProds.map((p, i) => `
+        <div class="total-row" style="padding:9px 14px;border-bottom:1px solid #f0f1f5">
+          <div>
+            <strong style="font-size:13px">${i + 1}. ${escaparHTML(p.nombre)}</strong>
+            <div style="font-size:11px;color:#777">${p.piezas} pieza(s) vendida(s)</div>
+          </div>
+          <strong style="color:#2B3A8F">${formatoMoneda(p.total)}</strong>
+        </div>
+      `).join('')
+    : `<div style="padding:16px;text-align:center;font-size:12px;color:#888">Aún no hay productos vendidos.</div>`;
+
+  // Gastos por categoría
+  const catMap = new Map();
+  gastos.forEach(g => {
+    const cat = g.categoria || '📋 Otros';
+    catMap.set(cat, (catMap.get(cat) || 0) + (parseFloat(g.monto) || 0));
+  });
+  const gastosCatHTML = catMap.size
+    ? Array.from(catMap.entries()).map(([cat, monto]) => `
+        <div class="total-row" style="padding:9px 14px;border-bottom:1px solid #f0f1f5">
+          <span class="total-label">${escaparHTML(cat)}</span>
+          <strong style="color:#e67e22">${formatoMoneda(monto)}</strong>
+        </div>
+      `).join('')
+    : `<div style="padding:16px;text-align:center;font-size:12px;color:#888">Sin gastos registrados.</div>`;
+
+  document.getElementById('reportesBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="finanzas-resumen">
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">INGRESO COBRADO</span>
+          <span class="finanza-kpi-value" style="color:#27ae60">${formatoMoneda(ingresoReal)}</span>
+        </div>
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">POR COBRAR</span>
+          <span class="finanza-kpi-value" style="color:#e67e22">${formatoMoneda(porCobrar)}</span>
+        </div>
       </div>
-      <div class="seccion-body">
-        <div class="campo-wrapper">
-          <label class="campo-label" for="fechaCorteInput">FECHA DEL CORTE</label>
-          <input type="date" id="fechaCorteInput" class="campo-input" value="${corte.fechaCorte}" onchange="cambiarFechaCorte(this.value)" />
-        </div>
 
-        <div class="finanzas-resumen" style="margin-top:8px">
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">💵 EFECTIVO RECIBIDO</span>
-            <span class="finanza-kpi-value" style="color:#27ae60">${formatoMoneda(corte.efectivoVentas)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">🏦 TRANSFERENCIAS</span>
-            <span class="finanza-kpi-value" style="color:#2B3A8F">${formatoMoneda(corte.transferenciaVentas)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">💳 TARJETA</span>
-            <span class="finanza-kpi-value" style="color:#8e44ad">${formatoMoneda(corte.tarjetaVentas)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">💸 GASTOS DEL DÍA</span>
-            <span class="finanza-kpi-value" style="color:#e74c3c">-${formatoMoneda(corte.gastosDia)}</span>
-          </div>
-          <div class="finanza-kpi" style="grid-column:1 / -1;background:#E8F8EF;border:1px solid #27ae60">
-            <span class="finanza-kpi-label" style="color:#1e8449">EFECTIVO NETO EN CAJA (EFECTIVO − GASTOS)</span>
-            <span class="finanza-kpi-value" style="color:#1e8449">${formatoMoneda(corte.efectivoNetoCaja)}</span>
-          </div>
+      <div class="finanzas-resumen">
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">GASTOS TOTALES</span>
+          <span class="finanza-kpi-value" style="color:#e74c3c">${formatoMoneda(totalGastos)}</span>
         </div>
+        <div class="finanza-kpi">
+          <span class="finanza-kpi-label">UTILIDAD NETA</span>
+          <span class="finanza-kpi-value" style="color:${utilidad >= 0 ? '#2B3A8F' : '#e74c3c'}">${formatoMoneda(utilidad)}</span>
+        </div>
+      </div>
 
-        <div class="historial-acciones" style="margin-top:10px">
-          <button type="button" class="btn-card-action" onclick="imprimirCorte58mm()">🖨️ Imprimir Corte 58mm</button>
-          <button type="button" class="btn-card-action success" onclick="compartirCorteWhatsApp()">📲 Enviar por WhatsApp</button>
+      <div class="card">
+        <div class="seccion-header">
+          <span class="seccion-icon">🏆</span>
+          <span class="seccion-title">TOP 5 PRODUCTOS MÁS VENDIDOS</span>
+        </div>
+        <div>${topProdsHTML}</div>
+      </div>
+
+      <div class="card">
+        <div class="seccion-header" style="background:#e67e22">
+          <span class="seccion-icon">💸</span>
+          <span class="seccion-title">GASTOS POR CATEGORÍA</span>
+        </div>
+        <div>${gastosCatHTML}</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ─── PESTAÑA 3: EXPORTAR A EXCEL / CSV ─── */
+function escaparCSV(valor) {
+  const s = String(valor ?? '').replace(/"/g, '""');
+  return `"${s}"`;
+}
+
+function descargarArchivoCSV(nombreArchivo, filas) {
+  const contenido = '\uFEFF' + filas.map(f => f.map(escaparCSV).join(',')).join('\r\n');
+  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  mostrarToast(`📑 Descargado: ${nombreArchivo}`);
+}
+
+function exportarVentasCSV() {
+  const historial = leerStorage(KEYS.NOTAS, []);
+  if (!historial.length) {
+    mostrarToast('⚠️ No hay notas para exportar');
+    return;
+  }
+  const filas = [
+    ['Folio', 'Fecha', 'Cliente', 'Teléfono', 'Vendedor', 'Subtotal', 'IVA', 'Total', 'Abonado', 'Saldo', 'Método de Pago', 'IVA Activo', 'Facturada', 'Estado']
+  ];
+  historial.forEach(n => {
+    const { subtotal, iva, total, anticipo, saldo } = obtenerTotalesNota(n);
+    const est = n.cancelada ? 'Cancelada' : (n.cobrada ? 'Cobrada' : 'Por Cobrar');
+    filas.push([
+      formatoFolio(n.numero),
+      n.cliente?.fecha || '',
+      n.cliente?.nombre || 'Público general',
+      n.cliente?.telefono || '',
+      n.cliente?.vendedor || '',
+      subtotal.toFixed(2),
+      iva.toFixed(2),
+      total.toFixed(2),
+      anticipo.toFixed(2),
+      saldo.toFixed(2),
+      nombreMetodoPago(n.metodoPago),
+      n.ivaActivo ? 'Sí' : 'No',
+      n.facturada ? 'Sí' : 'No',
+      est
+    ]);
+  });
+  descargarArchivoCSV(`Ventas_${hoyISO()}.csv`, filas);
+}
+
+function exportarInventarioCSV() {
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  if (!catalogo.length) {
+    mostrarToast('⚠️ No hay productos en inventario');
+    return;
+  }
+  const filas = [
+    ['Clave', 'Producto', 'Precio Unitario', 'Stock Actual', 'Stock Mínimo', 'Valor en Inventario']
+  ];
+  catalogo.forEach(c => {
+    const stock = parseFloat(c.stock) || 0;
+    const precio = parseFloat(c.precioUnitario) || 0;
+    filas.push([
+      c.codigo || '',
+      c.nombre || '',
+      precio.toFixed(2),
+      stock,
+      c.minimo ?? 5,
+      (stock * precio).toFixed(2)
+    ]);
+  });
+  descargarArchivoCSV(`Inventario_${hoyISO()}.csv`, filas);
+}
+
+function exportarGastosCSV() {
+  const gastos = leerStorage(KEYS.GASTOS, []);
+  if (!gastos.length) {
+    mostrarToast('⚠️ No hay gastos para exportar');
+    return;
+  }
+  const filas = [
+    ['Fecha', 'Categoría', 'Concepto', 'Monto']
+  ];
+  gastos.forEach(g => {
+    filas.push([
+      g.fecha || '',
+      g.categoria || '',
+      g.concepto || '',
+      (parseFloat(g.monto) || 0).toFixed(2)
+    ]);
+  });
+  descargarArchivoCSV(`Gastos_${hoyISO()}.csv`, filas);
+}
+
+function renderTabExcel() {
+  const totalNotas = leerStorage(KEYS.NOTAS, []).length;
+  const totalProds = leerStorage(KEYS.CATALOGO, []).length;
+  const totalGastos = leerStorage(KEYS.GASTOS, []).length;
+
+  document.getElementById('reportesBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card">
+        <div class="seccion-header" style="background:#27ae60">
+          <span class="seccion-icon">📑</span>
+          <span class="seccion-title">EXPORTAR REPORTES A EXCEL (.CSV)</span>
+        </div>
+        <div class="seccion-body" style="gap:12px">
+          <p style="font-size:12px;color:#555;line-height:1.4">
+            Descarga tus tablas listas para abrir directamente en <strong>Microsoft Excel</strong>, <strong>Numbers (iPhone)</strong> o <strong>Google Sheets</strong>.
+          </p>
+
+          <button type="button" class="btn-cobrar" onclick="exportarVentasCSV()">
+            📊 Descargar Reporte de Ventas (${totalNotas} notas)
+          </button>
+
+          <button type="button" class="btn-cobrar" style="background:#27ae60" onclick="exportarInventarioCSV()">
+            📦 Descargar Inventario Actual (${totalProds} productos)
+          </button>
+
+          <button type="button" class="btn-por-cobrar" onclick="exportarGastosCSV()">
+            💸 Descargar Historial de Gastos (${totalGastos} registros)
+          </button>
         </div>
       </div>
     </div>
+  `;
+}
 
-    <div class="card">
-      <div class="seccion-header">
-        <span class="seccion-icon">📊</span>
-        <span class="seccion-title">ACUMULADO HISTÓRICO GENERAL</span>
+/* ─── PESTAÑA 4: RESPALDO Y RESTAURACIÓN (.JSON) ─── */
+function descargarRespaldoJSON() {
+  const paquete = {
+    app: 'NotaDeRemisionPWA',
+    version: 1,
+    exportadoEn: new Date().toISOString(),
+    datos: {
+      notas: leerStorage(KEYS.NOTAS, []),
+      catalogo: leerStorage(KEYS.CATALOGO, []),
+      clientes: leerStorage(KEYS.CLIENTES, []),
+      gastos: leerStorage(KEYS.GASTOS, []),
+      config: leerStorage(KEYS.CONFIG, {}),
+    }
+  };
+
+  const jsonStr = JSON.stringify(paquete, null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Respaldo_NotaRemision_${hoyISO()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  mostrarToast('💾 Respaldo descargado correctamente ✓');
+}
+
+function restaurarRespaldoJSON(inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      const datos = parsed && parsed.datos ? parsed.datos : parsed;
+
+      if (!datos || (!Array.isArray(datos.notas) && !Array.isArray(datos.catalogo))) {
+        mostrarToast('⚠️ El archivo no es un respaldo válido');
+        inputEl.value = '';
+        return;
+      }
+
+      const ok = confirm(
+        `¿Restaurar esta copia de seguridad?\n\n` +
+        `• Notas: ${(datos.notas || []).length}\n` +
+        `• Productos: ${(datos.catalogo || []).length}\n` +
+        `• Clientes: ${(datos.clientes || []).length}\n` +
+        `• Gastos: ${(datos.gastos || []).length}\n\n` +
+        `Esto reemplazará los datos actuales en este dispositivo.`
+      );
+
+      if (!ok) {
+        inputEl.value = '';
+        return;
+      }
+
+      if (Array.isArray(datos.notas)) guardarStorage(KEYS.NOTAS, datos.notas);
+      if (Array.isArray(datos.catalogo)) guardarStorage(KEYS.CATALOGO, datos.catalogo);
+      if (Array.isArray(datos.clientes)) guardarStorage(KEYS.CLIENTES, datos.clientes);
+      if (Array.isArray(datos.gastos)) guardarStorage(KEYS.GASTOS, datos.gastos);
+      if (datos.config && typeof datos.config === 'object') guardarStorage(KEYS.CONFIG, datos.config);
+
+      localStorage.removeItem(KEYS.BORRADOR);
+      mostrarToast('✅ Datos restaurados. Recargando...');
+      setTimeout(() => location.reload(), 900);
+    } catch (err) {
+      mostrarToast('⚠️ Error al leer el archivo JSON');
+      inputEl.value = '';
+    }
+  };
+  reader.readAsText(file);
+}
+
+function renderTabRespaldo() {
+  const nNotas = leerStorage(KEYS.NOTAS, []).length;
+  const nProds = leerStorage(KEYS.CATALOGO, []).length;
+  const nClientes = leerStorage(KEYS.CLIENTES, []).length;
+  const nGastos = leerStorage(KEYS.GASTOS, []).length;
+
+  document.getElementById('reportesBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card">
+        <div class="seccion-header">
+          <span class="seccion-icon">💾</span>
+          <span class="seccion-title">COPIA DE SEGURIDAD COMPLETA</span>
+        </div>
+        <div class="seccion-body" style="gap:10px">
+          <p style="font-size:12px;color:#555;line-height:1.45">
+            Guarda una copia completa de tu negocio en un archivo <strong>.json</strong> (puedes enviártelo por WhatsApp o guardarlo en iCloud / Google Drive).
+          </p>
+
+          <div style="background:#F4F6FA;padding:10px 12px;border-radius:9px;font-size:12px;color:#333;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+            <span>🧾 Notas: <strong>${nNotas}</strong></span>
+            <span>📦 Productos: <strong>${nProds}</strong></span>
+            <span>👥 Clientes: <strong>${nClientes}</strong></span>
+            <span>💸 Gastos: <strong>${nGastos}</strong></span>
+          </div>
+
+          <button type="button" class="btn-cobrar" onclick="descargarRespaldoJSON()">
+            ⬇️ Descargar Respaldo Completo (.json)
+          </button>
+        </div>
       </div>
-      <div class="seccion-body">
-        <div class="finanzas-resumen">
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">INGRESO COBRADO</span>
-            <span class="finanza-kpi-value" style="color:#27ae60">${formatoMoneda(ingresoReal)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">POR COBRAR</span>
-            <span class="finanza-kpi-value" style="color:#e67e22">${formatoMoneda(porCobrar)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">GASTOS TOTALES</span>
-            <span class="finanza-kpi-value" style="color:#e74c3c">${formatoMoneda(totalGastos)}</span>
-          </div>
-          <div class="finanza-kpi">
-            <span class="finanza-kpi-label">UTILIDAD NETA</span>
-            <span class="finanza-kpi-value" style="color:#2B3A8F">${formatoMoneda(utilidad)}</span>
-          </div>
+
+      <div class="card">
+        <div class="seccion-header" style="background:#e67e22">
+          <span class="seccion-icon">📥</span>
+          <span class="seccion-title">RESTAURAR COPIA DE SEGURIDAD</span>
+        </div>
+        <div class="seccion-body" style="gap:10px">
+          <p style="font-size:12px;color:#555;line-height:1.45">
+            Si cambiaste de teléfono o limpiaste el navegador, selecciona tu archivo <strong>.json</strong> guardado para recuperar toda tu información.
+          </p>
+
+          <label class="file-upload-label">
+            📂 Seleccionar archivo de respaldo (.json)
+            <input type="file" accept=".json,application/json" style="display:none" onchange="restaurarRespaldoJSON(this)" />
+          </label>
         </div>
       </div>
     </div>
