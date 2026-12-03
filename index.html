@@ -295,11 +295,11 @@
           <span class="menu-chevron">›</span>
         </button>
 
-        <button type="button" class="menu-opcion" onclick="mostrarVista('finanzas')">
+        <button type="button" class="menu-opcion" onclick="mostrarVista('reportes')">
           <div class="menu-opcion-icon" style="background:#EEF0FF">📊</div>
           <div class="menu-opcion-info">
-            <span class="menu-opcion-label">Finanzas y reportes</span>
-            <span class="menu-opcion-sub">Corte de caja, ventas y utilidad</span>
+            <span class="menu-opcion-label">Reportes</span>
+            <span class="menu-opcion-sub">Corte de caja, finanzas, Excel y respaldos</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
@@ -516,13 +516,21 @@
     </div>
   </section>
 
-  <!-- ═══ VISTA: FINANZAS ═══ -->
-  <section class="vista-secundaria" id="vistaFinanzas" style="display:none">
+  <!-- ═══ VISTA: REPORTES (CORTE DE CAJA, FINANZAS, EXCEL Y RESPALDO) ═══ -->
+  <section class="vista-secundaria" id="vistaReportes" style="display:none">
     <div class="vista-header">
-      <button type="button" class="btn-back" onclick="cerrarVista('finanzas')">‹ Volver</button>
-      <span class="vista-titulo">Finanzas y Reportes</span>
+      <button type="button" class="btn-back" onclick="cerrarVista('reportes')">‹ Volver</button>
+      <span class="vista-titulo">Reportes y Respaldos</span>
     </div>
-    <div class="vista-body" id="finanzasBody"></div>
+
+    <div class="reportes-tabs">
+      <button type="button" class="reporte-tab active" data-tab="corte" onclick="cambiarTabReporte('corte')">💵 Corte</button>
+      <button type="button" class="reporte-tab" data-tab="finanzas" onclick="cambiarTabReporte('finanzas')">📈 Finanzas</button>
+      <button type="button" class="reporte-tab" data-tab="excel" onclick="cambiarTabReporte('excel')">📑 Excel</button>
+      <button type="button" class="reporte-tab" data-tab="respaldo" onclick="cambiarTabReporte('respaldo')">💾 Respaldo</button>
+    </div>
+
+    <div class="vista-body" id="reportesBody"></div>
   </section>
 
   <!-- ═══ VISTA: CONFIGURACIÓN ═══ -->
