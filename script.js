@@ -1,7 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta)
-   Incluye: Efectivo/Transferencia/Tarjeta, Abonos, Cancelación,
-   Corte de Caja Diario, Inventario, Etiquetas, Escáner, Gastos y 58mm
+   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno)
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -260,7 +258,7 @@ function actualizarUIEstadoNota() {
   document.getElementById('facturadaCheck').textContent = estado.facturada ? '✓' : '○';
 }
 
-/* ─── PRODUCTOS EN LA NOTA ─── */
+/* ─── PRODUCTOS EN LA NOTA (CON AUTORRELLENO DEL CATÁLOGO) ─── */
 function renderProductos() {
   const cont = document.getElementById('productosContainer');
   const bloqueada = estado.cobrada || estado.cancelada;
@@ -274,9 +272,11 @@ function renderProductos() {
         <div class="producto-desc-row">
           <input type="text" class="producto-nombre-input" placeholder="Descripción del producto o servicio..."
             value="${escaparHTML(p.nombre)}" ${bloqueada ? 'disabled' : ''}
-            oninput="actualizarProducto(${idx}, 'nombre', this.value)" />
+            oninput="actualizarProducto(${idx}, 'nombre', this.value)"
+            onfocus="mostrarSugerenciasProducto(${idx}, this.value)" />
           ${bloqueada ? '' : `<button type="button" class="btn-eliminar-fila" onclick="eliminarProducto(${idx})" title="Quitar">✕</button>`}
         </div>
+        <div class="sugerencias-wrapper" id="sug_${idx}" style="display:none"></div>
         <div class="producto-nums-row">
           <input type="number" inputmode="decimal" class="producto-num-input" style="width:56px;text-align:center"
             value="${p.cantidad}" min="0" step="any" ${bloqueada ? 'disabled' : ''}
@@ -292,10 +292,60 @@ function renderProductos() {
   }).join('');
 }
 
+function mostrarSugerenciasProducto(idx, texto) {
+  const box = document.getElementById(`sug_${idx}`);
+  if (!box) return;
+  const q = (texto || '').trim().toLowerCase();
+  if (!q) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  const matches = catalogo.filter(c =>
+    (c.nombre || '').toLowerCase().includes(q) ||
+    (c.codigo || '').toLowerCase().includes(q)
+  ).slice(0, 5);
+
+  if (!matches.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  box.innerHTML = matches.map(c => `
+    <button type="button" class="sugerencia-chip" onclick="seleccionarSugerenciaProducto(${idx}, '${c.id}')">
+      <span><strong>${escaparHTML(c.nombre)}</strong> <small style="color:#666">(Stock: ${c.stock ?? 0})</small></span>
+      <strong style="color:#2B3A8F">${formatoMoneda(c.precioUnitario)}</strong>
+    </button>
+  `).join('');
+  box.style.display = 'flex';
+}
+
+function seleccionarSugerenciaProducto(idx, catalogoId) {
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  const prod = catalogo.find(c => c.id === catalogoId);
+  if (!prod || !estado.productos[idx]) return;
+
+  estado.productos[idx].codigo = prod.codigo || '';
+  estado.productos[idx].nombre = prod.nombre || '';
+  estado.productos[idx].precioUnitario = prod.precioUnitario ?? 0;
+  if (!(parseFloat(estado.productos[idx].cantidad) > 0)) {
+    estado.productos[idx].cantidad = 1;
+  }
+
+  renderProductos();
+  recalcularTotales();
+  guardarBorrador();
+}
+
 function actualizarProducto(idx, campo, valor) {
   if (!estado.productos[idx]) return;
   estado.productos[idx][campo] = valor;
-  if (campo === 'cantidad' || campo === 'precioUnitario') {
+  if (campo === 'nombre') {
+    mostrarSugerenciasProducto(idx, valor);
+  } else if (campo === 'cantidad' || campo === 'precioUnitario') {
     const cant = parseFloat(estado.productos[idx].cantidad) || 0;
     const pu = parseFloat(estado.productos[idx].precioUnitario) || 0;
     const impEl = document.getElementById(`imp_${idx}`);
