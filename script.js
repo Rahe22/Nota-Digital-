@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B)
-   Incluye: Abonos, Cancelación con stock, Corte de Caja Diario,
-   Inventario, Etiquetas, Escáner, Gastos, Clientes, WhatsApp y 58mm
+   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta)
+   Incluye: Efectivo/Transferencia/Tarjeta, Abonos, Cancelación,
+   Corte de Caja Diario, Inventario, Etiquetas, Escáner, Gastos y 58mm
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -47,6 +47,12 @@ function formatoMoneda(num) {
 
 function formatoFolio(num) {
   return String(num || 1).padStart(4, '0');
+}
+
+function nombreMetodoPago(metodo) {
+  if (metodo === 'transferencia') return 'Transferencia';
+  if (metodo === 'tarjeta') return 'Tarjeta';
+  return 'Efectivo';
 }
 
 function generarId() {
@@ -245,6 +251,8 @@ function actualizarUIEstadoNota() {
 
   document.getElementById('btnEfectivo').classList.toggle('active', estado.metodoPago === 'efectivo');
   document.getElementById('btnTransferencia').classList.toggle('active', estado.metodoPago === 'transferencia');
+  const btnTarjeta = document.getElementById('btnTarjeta');
+  if (btnTarjeta) btnTarjeta.classList.toggle('active', estado.metodoPago === 'tarjeta');
 
   document.getElementById('fiscalContainer').style.display = estado.ivaActivo ? 'block' : 'none';
   document.getElementById('ivaLabel').textContent = estado.ivaActivo ? 'I.V.A. (16% activo)' : 'I.V.A. (desactivado)';
@@ -675,7 +683,7 @@ function imprimirTicket58mm(nota) {
         <strong>Cliente:</strong> ${escaparHTML(nota.cliente?.nombre || 'Público en general')}<br/>
         ${nota.cliente?.telefono ? `<strong>Tel:</strong> ${escaparHTML(nota.cliente.telefono)}<br/>` : ''}
         ${nota.cliente?.vendedor ? `<strong>Atendió:</strong> ${escaparHTML(nota.cliente.vendedor)}<br/>` : ''}
-        <strong>Pago:</strong> ${nota.metodoPago === 'transferencia' ? 'Transferencia' : 'Efectivo'}
+        <strong>Pago:</strong> ${nombreMetodoPago(nota.metodoPago)}
       </div>
       <div class="line"></div>
       <table>${filasHTML}</table>
@@ -730,6 +738,7 @@ function compartirPorWhatsApp() {
     texto += `I.V.A. (16%): ${formatoMoneda(iva)}\n`;
   }
   texto += `*TOTAL: ${formatoMoneda(total)}*\n`;
+  texto += `Método de pago: ${nombreMetodoPago(nota.metodoPago)}\n`;
   if (anticipo > 0) {
     texto += `Abonado: ${formatoMoneda(anticipo)}\n`;
     texto += `*Saldo pendiente: ${formatoMoneda(saldo)}*\n`;
@@ -785,6 +794,16 @@ function inicializarEventos() {
     actualizarUIEstadoNota();
     guardarBorrador();
   });
+
+  const btnTarjeta = document.getElementById('btnTarjeta');
+  if (btnTarjeta) {
+    btnTarjeta.addEventListener('click', () => {
+      if (estado.cobrada || estado.cancelada) return;
+      estado.metodoPago = 'tarjeta';
+      actualizarUIEstadoNota();
+      guardarBorrador();
+    });
+  }
 
   document.getElementById('anticipoInput').addEventListener('input', () => {
     recalcularTotales();
@@ -1001,7 +1020,7 @@ function renderHistorialLista() {
         <div class="historial-top">
           <div>
             <strong>Nota #${formatoFolio(n.numero)}</strong> · ${escaparHTML(n.cliente?.nombre || 'Público general')}
-            <div style="font-size:11px;color:#666">${escaparHTML(n.cliente?.fecha || '')} · ${n.productos?.length || 0} art.</div>
+            <div style="font-size:11px;color:#666">${escaparHTML(n.cliente?.fecha || '')} · ${n.productos?.length || 0} art. · ${nombreMetodoPago(n.metodoPago)}</div>
           </div>
           ${estadoBadge}
         </div>
@@ -1375,7 +1394,7 @@ function renderGastosVista() {
   `).join('');
 }
 
-/* ─── CLIENTES Y BLOQUE B: CORTE DE CAJA DIARIO + FINANZAS ─── */
+/* ─── CLIENTES Y CORTE DE CAJA DIARIO (EFECTIVO, TRANSFERENCIA Y TARJETA) ─── */
 function renderClientesVista() {
   const clientes = leerStorage(KEYS.CLIENTES, []);
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
@@ -1406,13 +1425,27 @@ function renderClientesVista() {
   }).join('');
 }
 
+function sumarPorMetodoCorte(ref, metodo, monto) {
+  const m = parseFloat(monto) || 0;
+  if (metodo === 'transferencia') ref.transferenciaVentas += m;
+  else if (metodo === 'tarjeta') ref.tarjetaVentas += m;
+  else ref.efectivoVentas += m;
+}
+
 function calcularDatosCorte(fechaCorte) {
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
   const gastos = leerStorage(KEYS.GASTOS, []);
 
-  let efectivoVentas = 0;
-  let transferenciaVentas = 0;
-  let notasCobradasDia = 0;
+  const res = {
+    fechaCorte,
+    notasCobradasDia: 0,
+    efectivoVentas: 0,
+    transferenciaVentas: 0,
+    tarjetaVentas: 0,
+    totalIngresosDia: 0,
+    gastosDia: 0,
+    efectivoNetoCaja: 0,
+  };
 
   historial.forEach(n => {
     const fechaNota = n.fechaCobro || n.cliente?.fecha || '';
@@ -1422,43 +1455,30 @@ function calcularDatosCorte(fechaCorte) {
     if (tieneAbonos) {
       n.abonos.forEach(a => {
         if (a.fecha === fechaCorte) {
-          if ((a.metodo || n.metodoPago) === 'transferencia') transferenciaVentas += parseFloat(a.monto) || 0;
-          else efectivoVentas += parseFloat(a.monto) || 0;
+          sumarPorMetodoCorte(res, a.metodo || n.metodoPago, a.monto);
         }
       });
       const sumaAbonos = n.abonos.reduce((s, a) => s + (parseFloat(a.monto) || 0), 0);
       if (n.cobrada && fechaNota === fechaCorte && total > sumaAbonos) {
-        const resto = total - sumaAbonos;
-        if (n.metodoPago === 'transferencia') transferenciaVentas += resto;
-        else efectivoVentas += resto;
+        sumarPorMetodoCorte(res, n.metodoPago, total - sumaAbonos);
       }
-      if (n.cobrada && fechaNota === fechaCorte) notasCobradasDia++;
+      if (n.cobrada && fechaNota === fechaCorte) res.notasCobradasDia++;
     } else if (n.cobrada && fechaNota === fechaCorte) {
-      notasCobradasDia++;
-      if (n.metodoPago === 'transferencia') transferenciaVentas += total;
-      else efectivoVentas += total;
+      res.notasCobradasDia++;
+      sumarPorMetodoCorte(res, n.metodoPago, total);
     } else if (!n.cobrada && (n.cliente?.fecha === fechaCorte) && anticipo > 0) {
-      if (n.metodoPago === 'transferencia') transferenciaVentas += anticipo;
-      else efectivoVentas += anticipo;
+      sumarPorMetodoCorte(res, n.metodoPago, anticipo);
     }
   });
 
-  const gastosDia = gastos
+  res.gastosDia = gastos
     .filter(g => g.fecha === fechaCorte)
     .reduce((s, g) => s + (parseFloat(g.monto) || 0), 0);
 
-  const totalIngresosDia = efectivoVentas + transferenciaVentas;
-  const efectivoNetoCaja = efectivoVentas - gastosDia;
+  res.totalIngresosDia = res.efectivoVentas + res.transferenciaVentas + res.tarjetaVentas;
+  res.efectivoNetoCaja = res.efectivoVentas - res.gastosDia;
 
-  return {
-    fechaCorte,
-    notasCobradasDia,
-    efectivoVentas,
-    transferenciaVentas,
-    totalIngresosDia,
-    gastosDia,
-    efectivoNetoCaja,
-  };
+  return res;
 }
 
 function cambiarFechaCorte(nuevaFecha) {
@@ -1469,7 +1489,7 @@ function cambiarFechaCorte(nuevaFecha) {
 function imprimirCorte58mm() {
   const cfg = leerStorage(KEYS.CONFIG, { nombre: 'MI NEGOCIO' });
   const c = calcularDatosCorte(estado.fechaCorte || hoyISO());
-  const ventana = window.open('', '_blank', 'width=320,height=520');
+  const ventana = window.open('', '_blank', 'width=320,height=540');
   if (!ventana) { window.print(); return; }
 
   ventana.document.write(`
@@ -1498,6 +1518,7 @@ function imprimirCorte58mm() {
         <tr><td>Notas liquidadas:</td><td style="text-align:right">${c.notasCobradasDia}</td></tr>
         <tr><td>Ing. Efectivo:</td><td style="text-align:right">${formatoMoneda(c.efectivoVentas)}</td></tr>
         <tr><td>Ing. Transferencia:</td><td style="text-align:right">${formatoMoneda(c.transferenciaVentas)}</td></tr>
+        <tr><td>Ing. Tarjeta:</td><td style="text-align:right">${formatoMoneda(c.tarjetaVentas)}</td></tr>
         <tr><td><strong>TOTAL INGRESOS:</strong></td><td style="text-align:right"><strong>${formatoMoneda(c.totalIngresosDia)}</strong></td></tr>
       </table>
       <div class="line"></div>
@@ -1521,6 +1542,7 @@ function compartirCorteWhatsApp() {
   txt += `📅 Fecha: *${c.fechaCorte}*\n\n`;
   txt += `💵 Efectivo recibido: ${formatoMoneda(c.efectivoVentas)}\n`;
   txt += `🏦 Transferencias: ${formatoMoneda(c.transferenciaVentas)}\n`;
+  txt += `💳 Cobros con tarjeta: ${formatoMoneda(c.tarjetaVentas)}\n`;
   txt += `📈 Total ingresos día: *${formatoMoneda(c.totalIngresosDia)}*\n`;
   txt += `💸 Gastos del día: -${formatoMoneda(c.gastosDia)}\n\n`;
   txt += `✅ *EFECTIVO NETO EN CAJA: ${formatoMoneda(c.efectivoNetoCaja)}*`;
@@ -1565,11 +1587,15 @@ function renderFinanzasVista() {
             <span class="finanza-kpi-value" style="color:#2B3A8F">${formatoMoneda(corte.transferenciaVentas)}</span>
           </div>
           <div class="finanza-kpi">
+            <span class="finanza-kpi-label">💳 TARJETA</span>
+            <span class="finanza-kpi-value" style="color:#8e44ad">${formatoMoneda(corte.tarjetaVentas)}</span>
+          </div>
+          <div class="finanza-kpi">
             <span class="finanza-kpi-label">💸 GASTOS DEL DÍA</span>
             <span class="finanza-kpi-value" style="color:#e74c3c">-${formatoMoneda(corte.gastosDia)}</span>
           </div>
-          <div class="finanza-kpi" style="background:#E8F8EF;border:1px solid #27ae60">
-            <span class="finanza-kpi-label" style="color:#1e8449">EFECTIVO EN CAJA</span>
+          <div class="finanza-kpi" style="grid-column:1 / -1;background:#E8F8EF;border:1px solid #27ae60">
+            <span class="finanza-kpi-label" style="color:#1e8449">EFECTIVO NETO EN CAJA (EFECTIVO − GASTOS)</span>
             <span class="finanza-kpi-value" style="color:#1e8449">${formatoMoneda(corte.efectivoNetoCaja)}</span>
           </div>
         </div>
@@ -1628,4 +1654,3 @@ function confirmarReinicioTotal() {
   Object.values(KEYS).forEach(k => localStorage.removeItem(k));
   location.reload();
 }
-
