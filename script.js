@@ -300,7 +300,6 @@ function renderProductos() {
   }).join('');
 }
 
-
 function mostrarSugerenciasProducto(idx, texto) {
   const box = document.getElementById(`sug_${idx}`);
   if (!box) return;
@@ -572,6 +571,7 @@ function guardarNotaEnHistorial(cobradaFlag) {
   actualizarBadgesPendientes();
   return nota;
 }
+
 /* ─── BLOQUE A: ABONOS PARCIALES Y CANCELACIÓN CON DEVOLUCIÓN ─── */
 function registrarAbonoNota(notaId) {
   const historial = leerStorage(KEYS.NOTAS, []);
@@ -904,10 +904,9 @@ function inicializarEventos() {
     }
     const nota = guardarNotaEnHistorial(true);
     if (!nota) return;
-    estado.cobrada = true;
-    actualizarUIEstadoNota();
     mostrarToast(`✅ Nota #${formatoFolio(nota.numero)} cobrada`);
     imprimirTicket58mm(nota);
+    accionNuevaNota(true);
   });
 
   document.getElementById('btnWhatsapp').addEventListener('click', compartirPorWhatsApp);
