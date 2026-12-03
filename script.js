@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno)
+   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno + Abonos al Cobrar)
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -547,12 +547,29 @@ function guardarNotaEnHistorial(cobradaFlag) {
     return null;
   }
 
+  const { anticipo, saldo } = obtenerTotalesNota(nota);
+
+  // Si hay saldo pendiente real, la nota queda abierta en "Por Cobrar" para seguir abonando
+  if (cobradaFlag && saldo > 0.009) {
+    nota.cobrada = false;
+    nota.fechaCobro = '';
+  }
+
+  // Registrar el anticipo inicial como primer abono para el Corte de Caja y seguimiento
+  if (anticipo > 0 && (!nota.abonos || nota.abonos.length === 0)) {
+    nota.abonos = [{
+      fecha: nota.cliente?.fecha || hoyISO(),
+      monto: anticipo,
+      metodo: nota.metodoPago || 'efectivo',
+    }];
+  }
+
   const historial = leerStorage(KEYS.NOTAS, []);
   const idx = historial.findIndex(n => n.id === nota.id);
   const yaExistia = idx >= 0;
 
   if (yaExistia) {
-    if (!historial[idx].stockDescontado && cobradaFlag) {
+    if (!historial[idx].stockDescontado && (nota.cobrada || anticipo > 0)) {
       descontarInventarioPorNota(nota.productos);
       nota.stockDescontado = true;
     } else {
@@ -571,7 +588,6 @@ function guardarNotaEnHistorial(cobradaFlag) {
   actualizarBadgesPendientes();
   return nota;
 }
-
 /* ─── BLOQUE A: ABONOS PARCIALES Y CANCELACIÓN CON DEVOLUCIÓN ─── */
 function registrarAbonoNota(notaId) {
   const historial = leerStorage(KEYS.NOTAS, []);
@@ -904,7 +920,14 @@ function inicializarEventos() {
     }
     const nota = guardarNotaEnHistorial(true);
     if (!nota) return;
-    mostrarToast(`✅ Nota #${formatoFolio(nota.numero)} cobrada`);
+
+    const { saldo } = obtenerTotalesNota(nota);
+    if (nota.cobrada) {
+      mostrarToast(`✅ Nota #${formatoFolio(nota.numero)} cobrada al 100%`);
+    } else {
+      mostrarToast(`🕒 Anticipo registrado · Saldo ${formatoMoneda(saldo)} enviado a Por Cobrar`);
+    }
+
     imprimirTicket58mm(nota);
     accionNuevaNota(true);
   });
