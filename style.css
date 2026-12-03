@@ -1649,3 +1649,139 @@ html, body {
     color: #000 !important;
   }
 }
+/* =============================================
+   COMPATIBILIDAD DE FILAS DE PRODUCTOS Y TARJETAS
+============================================= */
+.producto-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef0f6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.producto-desc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.producto-nombre-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 1.5px solid #e0e3ec;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 14px;
+  color: #1a1a2e;
+  background: #FAFBFD;
+  font-family: inherit;
+  outline: none;
+}
+
+.producto-nombre-input:focus {
+  border-color: #2B3A8F;
+  background: #fff;
+}
+
+.btn-eliminar-fila {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  background: #FFEBEE;
+  color: #e74c3c;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.producto-nums-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.producto-num-input {
+  border: 1.5px solid #e0e3ec;
+  border-radius: 7px;
+  padding: 7px 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1a1a2e;
+  background: #FAFBFD;
+  font-family: inherit;
+  outline: none;
+}
+
+.producto-num-input:focus {
+  border-color: #2B3A8F;
+  background: #fff;
+}
+
+.producto-importe {
+  flex: 1;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 700;
+  color: #2B3A8F;
+}
+
+/* Tarjetas de Historial, Inventario, Gastos y Corte */
+.historial-card {
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.historial-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.historial-montos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #333;
+  padding-top: 4px;
+  border-top: 1px dashed #eef0f6;
+}
+
+.historial-acciones {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.btn-card-action.success {
+  border-color: #27ae60;
+  color: #27ae60;
+  background: #F0FBF4;
+}
+
+.badge-estado.cancelada {
+  background: #FFEBEE;
+  color: #e74c3c;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 28px 14px;
+  color: #888;
+  font-size: 13px;
+  background: #fff;
+  border-radius: 12px;
+}
+
