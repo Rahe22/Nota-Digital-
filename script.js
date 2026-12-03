@@ -258,7 +258,7 @@ function actualizarUIEstadoNota() {
   document.getElementById('facturadaCheck').textContent = estado.facturada ? '✓' : '○';
 }
 
-/* ─── PRODUCTOS EN LA NOTA (CON AUTORRELLENO DEL CATÁLOGO) ─── */
+/* ─── PRODUCTOS EN LA NOTA (CON AUTORRELLENO Y ETIQUETAS CLARAS) ─── */
 function renderProductos() {
   const cont = document.getElementById('productosContainer');
   const bloqueada = estado.cobrada || estado.cancelada;
@@ -277,20 +277,29 @@ function renderProductos() {
           ${bloqueada ? '' : `<button type="button" class="btn-eliminar-fila" onclick="eliminarProducto(${idx})" title="Quitar">✕</button>`}
         </div>
         <div class="sugerencias-wrapper" id="sug_${idx}" style="display:none"></div>
-        <div class="producto-nums-row">
-          <input type="number" inputmode="decimal" class="producto-num-input" style="width:56px;text-align:center"
-            value="${p.cantidad}" min="0" step="any" ${bloqueada ? 'disabled' : ''}
-            oninput="actualizarProducto(${idx}, 'cantidad', this.value)" />
-          <input type="number" inputmode="decimal" class="producto-num-input" style="width:88px;text-align:right"
-            placeholder="0.00" value="${p.precioUnitario}" min="0" step="any" ${bloqueada ? 'disabled' : ''}
-            oninput="actualizarProducto(${idx}, 'precioUnitario', this.value)" />
-          <div class="producto-importe" id="imp_${idx}">${formatoMoneda(imp)}</div>
-          <div style="width:46px"></div>
+        <div class="producto-nums-row" style="align-items:flex-end;gap:8px">
+          <div style="display:flex;flex-direction:column;gap:2px;width:64px">
+            <span style="font-size:9px;font-weight:700;color:#777;text-align:center;letter-spacing:0.5px">CANT.</span>
+            <input type="number" inputmode="decimal" class="producto-num-input" style="width:100%;text-align:center"
+              placeholder="1" value="${p.cantidad}" min="0" step="any" ${bloqueada ? 'disabled' : ''}
+              oninput="actualizarProducto(${idx}, 'cantidad', this.value)" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:2px;width:96px">
+            <span style="font-size:9px;font-weight:700;color:#777;text-align:right;letter-spacing:0.5px">P. UNIT. ($)</span>
+            <input type="number" inputmode="decimal" class="producto-num-input" style="width:100%;text-align:right"
+              placeholder="0.00" value="${p.precioUnitario}" min="0" step="any" ${bloqueada ? 'disabled' : ''}
+              oninput="actualizarProducto(${idx}, 'precioUnitario', this.value)" />
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:2px;text-align:right">
+            <span style="font-size:9px;font-weight:700;color:#777;letter-spacing:0.5px">IMPORTE</span>
+            <div class="producto-importe" id="imp_${idx}" style="padding:7px 0">${formatoMoneda(imp)}</div>
+          </div>
         </div>
       </div>
     `;
   }).join('');
 }
+
 
 function mostrarSugerenciasProducto(idx, texto) {
   const box = document.getElementById(`sug_${idx}`);
