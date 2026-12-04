@@ -51,10 +51,10 @@
       </div>
     </div>
 
-    <!-- BANNER CUANDO LA NOTA YA ESTÁ COBRADA -->
+    <!-- BANNER CUANDO LA NOTA YA ESTÁ COBRADA / CANCELADA / COTIZACIÓN -->
     <div class="cobrada-banner" id="cobradaBanner" style="display:none">
       <div class="cobrada-banner-top">
-        <span class="cobrada-banner-icon">🔒</span>
+        <span class="cobrada-banner-icon" id="cobradaBannerIcon">🔒</span>
         <div>
           <div class="cobrada-banner-title">Nota cobrada · Solo lectura</div>
           <div class="cobrada-banner-sub">Esta nota ya fue cobrada y no puede modificarse.</div>
@@ -215,6 +215,7 @@
 
     <!-- BOTONES DE ACCIÓN PRINCIPALES -->
     <div class="acciones-container">
+      <button type="button" class="btn-outline-gray" id="btnGuardarCotizacion" style="width:100%;padding:12px 16px;border-radius:10px;font-size:13px;border-color:#2B3A8F;color:#2B3A8F">📄 GUARDAR COMO COTIZACIÓN (SIN DESCONTAR STOCK)</button>
       <button type="button" class="btn-por-cobrar" id="btnGuardarPendiente">🕒 GUARDAR COMO "POR COBRAR"</button>
       <button type="button" class="btn-cobrar" id="btnCobrar">🖨️ COBRAR E IMPRIMIR</button>
       <button type="button" class="btn-whatsapp" id="btnWhatsapp">📲 COMPARTIR POR WHATSAPP</button>
@@ -236,6 +237,15 @@
           <div class="menu-opcion-info">
             <span class="menu-opcion-label">Nueva nota</span>
             <span class="menu-opcion-sub">Empezar una nota en blanco</span>
+          </div>
+          <span class="menu-chevron">›</span>
+        </button>
+
+        <button type="button" class="menu-opcion" onclick="mostrarVista('cotizaciones')">
+          <div class="menu-opcion-icon" style="background:#EEF0FF">📄</div>
+          <div class="menu-opcion-info">
+            <span class="menu-opcion-label">Cotizaciones</span>
+            <span class="menu-opcion-sub" id="menuCotizacionesSub">Presupuestos sin descontar stock</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
@@ -272,7 +282,7 @@
           <div class="menu-opcion-icon" style="background:#FFF3E0">💸</div>
           <div class="menu-opcion-info">
             <span class="menu-opcion-label">Gastos</span>
-            <span class="menu-opcion-sub">Registrar egresos y gastos operativos</span>
+            <span class="menu-opcion-sub">Registrar, editar o eliminar egresos</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
@@ -290,7 +300,7 @@
           <div class="menu-opcion-icon" style="background:#E8F8EF">👥</div>
           <div class="menu-opcion-info">
             <span class="menu-opcion-label">Clientes</span>
-            <span class="menu-opcion-sub">Directorio e historial por cliente</span>
+            <span class="menu-opcion-sub">Directorio, edición e historial</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
@@ -308,7 +318,7 @@
           <div class="menu-opcion-icon" style="background:#F4F6FA">⚙️</div>
           <div class="menu-opcion-info">
             <span class="menu-opcion-label">Configuración</span>
-            <span class="menu-opcion-sub">Datos de tu negocio, folio y reinicio</span>
+            <span class="menu-opcion-sub">Logo desde galería, datos y reinicio</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
@@ -395,7 +405,7 @@
     </div>
   </div>
 
-  <!-- ═══ VISTA: HISTORIAL / PENDIENTES / IVA ═══ -->
+  <!-- ═══ VISTA: HISTORIAL / PENDIENTES / IVA / COTIZACIONES ═══ -->
   <section class="vista-secundaria" id="vistaHistorial" style="display:none">
     <div class="vista-header">
       <button type="button" class="btn-back" onclick="cerrarVista('historial')">‹ Volver</button>
@@ -473,15 +483,15 @@
       <div class="card" style="margin-bottom:12px">
         <div class="seccion-header" style="background:#e67e22">
           <span class="seccion-icon">💸</span>
-          <span class="seccion-title">REGISTRAR NUEVO GASTO</span>
+          <span class="seccion-title" id="gastoFormTitulo">REGISTRAR NUEVO GASTO</span>
         </div>
         <div class="seccion-body">
           <div class="categorias-grid">
-            <button type="button" class="cat-btn active" onclick="setGastoCat(this, '⛽ Combustible')">⛽ Combustible</button>
-            <button type="button" class="cat-btn" onclick="setGastoCat(this, '📦 Insumos')">📦 Insumos</button>
-            <button type="button" class="cat-btn" onclick="setGastoCat(this, '🍽️ Comidas')">🍽️ Comidas</button>
-            <button type="button" class="cat-btn" onclick="setGastoCat(this, '🔧 Mantenimiento')">🔧 Mantenimiento</button>
-            <button type="button" class="cat-btn" onclick="setGastoCat(this, '📋 Otros')">📋 Otros</button>
+            <button type="button" class="cat-btn active" data-cat="⛽ Combustible" onclick="setGastoCat(this, '⛽ Combustible')">⛽ Combustible</button>
+            <button type="button" class="cat-btn" data-cat="📦 Insumos" onclick="setGastoCat(this, '📦 Insumos')">📦 Insumos</button>
+            <button type="button" class="cat-btn" data-cat="🍽️ Comidas" onclick="setGastoCat(this, '🍽️ Comidas')">🍽️ Comidas</button>
+            <button type="button" class="cat-btn" data-cat="🔧 Mantenimiento" onclick="setGastoCat(this, '🔧 Mantenimiento')">🔧 Mantenimiento</button>
+            <button type="button" class="cat-btn" data-cat="📋 Otros" onclick="setGastoCat(this, '📋 Otros')">📋 Otros</button>
           </div>
           <div class="campo-wrapper">
             <label class="campo-label" for="gastoConcepto">CONCEPTO</label>
@@ -497,7 +507,10 @@
               <input type="date" id="gastoFecha" class="campo-input" />
             </div>
           </div>
-          <button type="button" class="btn-por-cobrar" onclick="accionGuardarGasto()">💾 Registrar Gasto</button>
+          <div class="campos-fila">
+            <button type="button" class="btn-por-cobrar flex1" id="btnGuardarGasto" onclick="accionGuardarGasto()">💾 Registrar Gasto</button>
+            <button type="button" class="btn-outline-gray" id="btnCancelarEditGasto" style="display:none" onclick="cancelarEdicionGasto()">Cancelar</button>
+          </div>
         </div>
       </div>
 
@@ -512,6 +525,37 @@
       <span class="vista-titulo">Clientes</span>
     </div>
     <div class="vista-body">
+      <div class="card" id="clienteEditCard" style="display:none;margin-bottom:12px">
+        <div class="seccion-header">
+          <span class="seccion-icon">✏️</span>
+          <span class="seccion-title">EDITAR DATOS DEL CLIENTE</span>
+        </div>
+        <div class="seccion-body">
+          <div class="campo-wrapper">
+            <label class="campo-label" for="editCliNombre">NOMBRE</label>
+            <input type="text" id="editCliNombre" class="campo-input" />
+          </div>
+          <div class="campos-fila">
+            <div class="campo-wrapper flex1">
+              <label class="campo-label" for="editCliTelefono">TELÉFONO</label>
+              <input type="tel" id="editCliTelefono" class="campo-input" maxlength="10" />
+            </div>
+            <div class="campo-wrapper flex1">
+              <label class="campo-label" for="editCliEmail">CORREO</label>
+              <input type="email" id="editCliEmail" class="campo-input" />
+            </div>
+          </div>
+          <div class="campo-wrapper">
+            <label class="campo-label" for="editCliDireccion">DIRECCIÓN</label>
+            <input type="text" id="editCliDireccion" class="campo-input" />
+          </div>
+          <div class="campos-fila">
+            <button type="button" class="btn-cobrar flex1" onclick="guardarEdicionCliente()">💾 Guardar Cambios</button>
+            <button type="button" class="btn-outline-gray" onclick="cancelarEdicionCliente()">Cancelar</button>
+          </div>
+        </div>
+      </div>
+
       <div id="clientesLista"></div>
     </div>
   </section>
@@ -543,7 +587,7 @@
       <div class="card" style="margin-bottom:14px">
         <div class="seccion-header">
           <span class="seccion-icon">🏢</span>
-          <span class="seccion-title">DATOS DEL NEGOCIO</span>
+          <span class="seccion-title">DATOS DEL NEGOCIO Y LOGO</span>
         </div>
         <div class="seccion-body">
           <div class="campo-wrapper">
@@ -558,10 +602,20 @@
             <label class="campo-label" for="configFolio">FOLIO INICIAL</label>
             <input type="number" id="configFolio" class="campo-input" placeholder="1" />
           </div>
+
           <div class="campo-wrapper">
-            <label class="campo-label" for="configLogoUrl">URL DEL LOGO (OPCIONAL)</label>
-            <input type="url" id="configLogoUrl" class="campo-input" placeholder="https://..." />
+            <label class="campo-label">LOGO DE TU NEGOCIO (GALERÍA OFFLINE O URL)</label>
+            <label class="file-upload-label" style="padding:10px;font-size:12px">
+              🖼️ Subir logo desde mi galería / fotos
+              <input type="file" id="configLogoFile" accept="image/*" style="display:none" onchange="procesarLogoDesdeGaleria(this)" />
+            </label>
+            <div id="configLogoPreviewWrap" style="display:none;align-items:center;justify-content:space-between;background:#F4F6FA;padding:8px 10px;border-radius:8px;margin-top:4px">
+              <img id="configLogoPreviewImg" src="" alt="Vista previa" style="height:44px;max-width:160px;object-fit:contain" />
+              <button type="button" class="btn-card-action danger" style="flex:none" onclick="quitarLogoConfig()">🗑️ Quitar</button>
+            </div>
+            <input type="text" id="configLogoUrl" class="campo-input" placeholder="O pega una URL externa (https://...)" style="margin-top:4px" />
           </div>
+
           <button type="button" class="btn-cobrar" onclick="guardarConfig()">💾 Guardar Configuración</button>
         </div>
       </div>
