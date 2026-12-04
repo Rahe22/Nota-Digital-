@@ -657,19 +657,44 @@ function guardarNotaEnHistorial(cobradaFlag) {
     guardarStorage(KEYS.COTIZACIONES, cots);
   }
 
-  const { anticipo, saldo } = obtenerTotalesNota(nota);
+  const { total, anticipo, saldo } = obtenerTotalesNota(nota);
 
-  if (cobradaFlag && saldo > 0.009) {
+  if (cobradaFlag) {
+    // Si escribió un anticipo explícito menor al total, queda como saldo pendiente en "Por Cobrar"
+    if (anticipo > 0 && saldo > 0.009) {
+      nota.cobrada = false;
+      nota.fechaCobro = '';
+      if (!nota.abonos || nota.abonos.length === 0) {
+        nota.abonos = [{
+          fecha: nota.cliente?.fecha || hoyISO(),
+          monto: anticipo,
+          metodo: nota.metodoPago || 'efectivo',
+        }];
+      }
+    } else {
+      // Si el anticipo está vacío (0) o cubre el 100%, se cobra completa en ese momento
+      nota.cobrada = true;
+      nota.fechaCobro = hoyISO();
+      nota.anticipo = total.toFixed(2);
+      if (!nota.abonos || nota.abonos.length === 0) {
+        nota.abonos = [{
+          fecha: nota.cliente?.fecha || hoyISO(),
+          monto: total,
+          metodo: nota.metodoPago || 'efectivo',
+        }];
+      }
+    }
+  } else {
+    // Botón: GUARDAR COMO "POR COBRAR"
     nota.cobrada = false;
     nota.fechaCobro = '';
-  }
-
-  if (anticipo > 0 && (!nota.abonos || nota.abonos.length === 0)) {
-    nota.abonos = [{
-      fecha: nota.cliente?.fecha || hoyISO(),
-      monto: anticipo,
-      metodo: nota.metodoPago || 'efectivo',
-    }];
+    if (anticipo > 0 && (!nota.abonos || nota.abonos.length === 0)) {
+      nota.abonos = [{
+        fecha: nota.cliente?.fecha || hoyISO(),
+        monto: anticipo,
+        metodo: nota.metodoPago || 'efectivo',
+      }];
+    }
   }
 
   const historial = leerStorage(KEYS.NOTAS, []);
