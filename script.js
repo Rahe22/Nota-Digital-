@@ -1,9 +1,10 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa (Bloque A + Bloque B + Tarjeta + Autorrelleno + Abonos + Reportes)
+   NOTA DE REMISIÓN — Lógica Completa + Logo Galería + Edición Gastos/Clientes + Cotizaciones
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
   NOTAS: 'nota_remision_historial_v1',
+  COTIZACIONES: 'nota_remision_cotizaciones_v1',
   BORRADOR: 'nota_remision_borrador_v1',
   CATALOGO: 'nota_remision_catalogo_v1',
   CLIENTES: 'nota_remision_clientes_v1',
@@ -14,6 +15,7 @@ const KEYS = {
 let estado = {
   notaId: null,
   numero: 1,
+  esCotizacion: false,
   cobrada: false,
   cancelada: false,
   ivaActivo: false,
@@ -22,6 +24,8 @@ let estado = {
   productos: [],
   abonos: [],
   gastoCategoria: '⛽ Combustible',
+  editandoGastoId: null,
+  editandoClienteIdx: null,
   vistaActual: 'historial',
   tabReporteActual: 'corte',
   fechaCorte: '',
@@ -128,6 +132,11 @@ function aplicarConfigVisual() {
   } else {
     logoImg.style.display = 'none';
     logoPlaceholder.style.display = 'flex';
+    logoPlaceholder.innerHTML = `
+      <span class="logo-icon">🏢</span>
+      <span class="logo-placeholder-text">Logo de tu empresa</span>
+      <span class="logo-hint">Configurar en ☰ → Configuración</span>
+    `;
   }
 }
 
@@ -136,6 +145,12 @@ function siguienteFolioDisponible() {
   const historial = leerStorage(KEYS.NOTAS, []);
   const maxHist = historial.reduce((max, n) => Math.max(max, parseInt(n.numero, 10) || 0), 0);
   return Math.max(parseInt(cfg.folioInicial, 10) || 1, maxHist + 1);
+}
+
+function siguienteFolioCotizacion() {
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const maxCot = cots.reduce((max, c) => Math.max(max, parseInt(c.numero, 10) || 0), 0);
+  return maxCot + 1;
 }
 
 function cargarBorradorOInicializar() {
@@ -150,6 +165,7 @@ function cargarBorradorOInicializar() {
 function accionNuevaNota(silencioso = false) {
   estado.notaId = generarId();
   estado.numero = siguienteFolioDisponible();
+  estado.esCotizacion = false;
   estado.cobrada = false;
   estado.cancelada = false;
   estado.ivaActivo = false;
@@ -182,6 +198,7 @@ function accionNuevaNota(silencioso = false) {
 function cargarNotaEnEditor(nota) {
   estado.notaId = nota.id || generarId();
   estado.numero = nota.numero || siguienteFolioDisponible();
+  estado.esCotizacion = !!nota.esCotizacion;
   estado.cobrada = !!nota.cobrada;
   estado.cancelada = !!nota.cancelada;
   estado.ivaActivo = !!nota.ivaActivo;
@@ -216,7 +233,14 @@ function cargarNotaEnEditor(nota) {
 }
 
 function actualizarUIEstadoNota() {
-  document.getElementById('notaNumBadge').textContent = 'No. ' + formatoFolio(estado.numero);
+  const numBadge = document.getElementById('notaNumBadge');
+  if (estado.esCotizacion) {
+    numBadge.textContent = 'COT-' + formatoFolio(estado.numero);
+    numBadge.style.background = '#5c6bc0';
+  } else {
+    numBadge.textContent = 'No. ' + formatoFolio(estado.numero);
+    numBadge.style.background = '#2B3A8F';
+  }
 
   const badgeCobrada = document.getElementById('cobradaBadge');
   const bannerCobrada = document.getElementById('cobradaBanner');
@@ -236,6 +260,11 @@ function actualizarUIEstadoNota() {
     bannerCobrada.style.display = 'block';
     bannerCobrada.querySelector('.cobrada-banner-title').textContent = 'Nota cobrada · Solo lectura';
     bannerCobrada.querySelector('.cobrada-banner-sub').textContent = 'Esta nota ya fue cobrada y no puede modificarse.';
+  } else if (estado.esCotizacion) {
+    badgeCobrada.textContent = '📄 COTIZACIÓN';
+    badgeCobrada.style.background = '#5c6bc0';
+    badgeCobrada.style.display = 'inline-block';
+    bannerCobrada.style.display = 'none';
   } else {
     badgeCobrada.style.display = 'none';
     bannerCobrada.style.display = 'none';
@@ -252,6 +281,7 @@ function actualizarUIEstadoNota() {
   });
 
   document.getElementById('btnAgregarFila').style.display = bloqueada ? 'none' : 'block';
+  document.getElementById('btnGuardarCotizacion').style.display = bloqueada ? 'none' : 'block';
   document.getElementById('btnGuardarPendiente').style.display = bloqueada ? 'none' : 'block';
   document.getElementById('btnCobrar').textContent = bloqueada ? '🖨️ REIMPRIMIR TICKET' : '🖨️ COBRAR E IMPRIMIR';
 
@@ -453,12 +483,13 @@ function recalcularTotales() {
   }
 }
 
-/* ─── SERIALIZAR Y GUARDAR NOTA ─── */
-function construirObjetoNota(cobradaFlag) {
+/* ─── SERIALIZAR Y GUARDAR NOTA / COTIZACIÓN ─── */
+function construirObjetoNota(cobradaFlag, cotizacionFlag = false) {
   const prodsValidos = estado.productos.filter(p => p.nombre.trim() !== '' || (parseFloat(p.precioUnitario) > 0));
   return {
     id: estado.notaId,
     numero: estado.numero,
+    esCotizacion: cotizacionFlag,
     cliente: {
       nombre: document.getElementById('clienteNombre').value.trim(),
       telefono: document.getElementById('clienteTelefono').value.trim(),
@@ -479,16 +510,16 @@ function construirObjetoNota(cobradaFlag) {
     anticipo: document.getElementById('anticipoInput').value.trim(),
     abonos: estado.abonos || [],
     observaciones: document.getElementById('observaciones').value.trim(),
-    cobrada: cobradaFlag,
-    cancelada: estado.cancelada,
-    fechaCobro: cobradaFlag ? hoyISO() : '',
+    cobrada: cotizacionFlag ? false : cobradaFlag,
+    cancelada: cotizacionFlag ? false : estado.cancelada,
+    fechaCobro: (!cotizacionFlag && cobradaFlag) ? hoyISO() : '',
     actualizadoEn: new Date().toISOString(),
   };
 }
 
 function guardarBorrador() {
   if (estado.cobrada || estado.cancelada) return;
-  const nota = construirObjetoNota(false);
+  const nota = construirObjetoNota(false, estado.esCotizacion);
   guardarStorage(KEYS.BORRADOR, nota);
 }
 
@@ -548,22 +579,91 @@ function guardarClienteSiAplica(cliente) {
   guardarStorage(KEYS.CLIENTES, clientes);
 }
 
+function guardarCotizacion() {
+  const cot = construirObjetoNota(false, true);
+  if (!cot.productos.length) {
+    mostrarToast('⚠️ Agrega al menos un producto o servicio');
+    return;
+  }
+
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const idx = cots.findIndex(c => c.id === cot.id);
+  if (idx >= 0) {
+    cots[idx] = cot;
+  } else {
+    cot.numero = siguienteFolioCotizacion();
+    cots.unshift(cot);
+  }
+
+  guardarStorage(KEYS.COTIZACIONES, cots);
+  guardarClienteSiAplica(cot.cliente);
+  localStorage.removeItem(KEYS.BORRADOR);
+  actualizarBadgesPendientes();
+  mostrarToast(`📄 Cotización COT-${formatoFolio(cot.numero)} guardada (sin descontar stock)`);
+  accionNuevaNota(true);
+}
+
+function convertirCotizacionANota(cotId) {
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const cot = cots.find(c => c.id === cotId);
+  if (!cot) return;
+
+  const notaConvertida = {
+    ...cot,
+    id: generarId(),
+    numero: siguienteFolioDisponible(),
+    esCotizacion: false,
+    cobrada: false,
+    cancelada: false,
+    abonos: [],
+    cliente: {
+      ...(cot.cliente || {}),
+      fecha: hoyISO(),
+    },
+  };
+
+  // Eliminar de cotizaciones al convertirse en nota activa
+  const restantes = cots.filter(c => c.id !== cotId);
+  guardarStorage(KEYS.COTIZACIONES, restantes);
+
+  cerrarVista('historial');
+  cargarNotaEnEditor(notaConvertida);
+  guardarBorrador();
+  actualizarBadgesPendientes();
+  mostrarToast(`✅ Convertida a Nota #${formatoFolio(notaConvertida.numero)}. Revisa y cobra o guarda.`);
+}
+
+function eliminarCotizacion(cotId) {
+  if (!confirm('¿Eliminar esta cotización?')) return;
+  const cots = leerStorage(KEYS.COTIZACIONES, []).filter(c => c.id !== cotId);
+  guardarStorage(KEYS.COTIZACIONES, cots);
+  actualizarBadgesPendientes();
+  renderHistorialLista();
+  mostrarToast('🗑️ Cotización eliminada');
+}
+
 function guardarNotaEnHistorial(cobradaFlag) {
-  const nota = construirObjetoNota(cobradaFlag);
+  const nota = construirObjetoNota(cobradaFlag, false);
   if (!nota.productos.length) {
     mostrarToast('⚠️ Agrega al menos un producto o servicio');
     return null;
   }
 
+  // Si venía abierta desde una cotización, asignarle folio real de nota y quitarla de cotizaciones
+  if (estado.esCotizacion) {
+    nota.id = generarId();
+    nota.numero = siguienteFolioDisponible();
+    const cots = leerStorage(KEYS.COTIZACIONES, []).filter(c => c.id !== estado.notaId);
+    guardarStorage(KEYS.COTIZACIONES, cots);
+  }
+
   const { anticipo, saldo } = obtenerTotalesNota(nota);
 
-  // Si hay saldo pendiente real, la nota queda abierta en "Por Cobrar" para seguir abonando
   if (cobradaFlag && saldo > 0.009) {
     nota.cobrada = false;
     nota.fechaCobro = '';
   }
 
-  // Registrar el anticipo inicial como primer abono para el Corte de Caja y seguimiento
   if (anticipo > 0 && (!nota.abonos || nota.abonos.length === 0)) {
     nota.abonos = [{
       fecha: nota.cliente?.fecha || hoyISO(),
@@ -597,7 +697,7 @@ function guardarNotaEnHistorial(cobradaFlag) {
   return nota;
 }
 
-/* ─── BLOQUE A: ABONOS PARCIALES Y CANCELACIÓN CON DEVOLUCIÓN ─── */
+/* ─── ABONOS PARCIALES Y CANCELACIÓN CON DEVOLUCIÓN ─── */
 function registrarAbonoNota(notaId) {
   const historial = leerStorage(KEYS.NOTAS, []);
   const idx = historial.findIndex(n => n.id === notaId);
@@ -705,6 +805,7 @@ function cancelarNotaConDevolucion(notaId) {
 function imprimirTicket58mm(nota) {
   const cfg = leerStorage(KEYS.CONFIG, { nombre: 'MI NEGOCIO', mensaje: 'Gracias por su compra.', logoUrl: '' });
   const { subtotal, iva, total, anticipo, saldo } = obtenerTotalesNota(nota);
+  const esCot = !!nota.esCotizacion;
 
   const filasHTML = (nota.productos || []).map(p => {
     const c = parseFloat(p.cantidad) || 0;
@@ -721,7 +822,7 @@ function imprimirTicket58mm(nota) {
     `;
   }).join('');
 
-  const abonosHTML = (nota.abonos && nota.abonos.length)
+  const abonosHTML = (!esCot && nota.abonos && nota.abonos.length)
     ? `<div style="border-top:1px dashed #000;margin-top:4px;padding-top:4px;font-size:10px">
         <strong>Historial de abonos:</strong><br/>
         ${nota.abonos.map(a => `• ${a.fecha}: ${formatoMoneda(a.monto)}`).join('<br/>')}
@@ -739,7 +840,7 @@ function imprimirTicket58mm(nota) {
     <html>
     <head>
       <meta charset="UTF-8" />
-      <title>Ticket #${formatoFolio(nota.numero)}</title>
+      <title>${esCot ? 'Cotización COT-' : 'Ticket #'}${formatoFolio(nota.numero)}</title>
       <style>
         @page { margin: 0; size: 58mm auto; }
         body {
@@ -758,8 +859,8 @@ function imprimirTicket58mm(nota) {
     <body>
       <div class="center">
         ${cfg.logoUrl ? `<img src="${escaparHTML(cfg.logoUrl)}" style="max-width:34mm;max-height:16mm;margin-bottom:3px" /><br/>` : ''}
-        <strong style="font-size:13px">${escaparHTML(cfg.nombre || 'NOTA DE REMISIÓN')}</strong><br/>
-        <span>Folio: #${formatoFolio(nota.numero)}</span><br/>
+        <strong style="font-size:13px">${escaparHTML(cfg.nombre || (esCot ? 'COTIZACIÓN' : 'NOTA DE REMISIÓN'))}</strong><br/>
+        <span>${esCot ? 'Cotización: COT-' : 'Folio: #'}${formatoFolio(nota.numero)}</span><br/>
         <span>Fecha: ${escaparHTML(nota.cliente?.fecha || hoyISO())}</span>
       </div>
       <div class="line"></div>
@@ -767,7 +868,7 @@ function imprimirTicket58mm(nota) {
         <strong>Cliente:</strong> ${escaparHTML(nota.cliente?.nombre || 'Público en general')}<br/>
         ${nota.cliente?.telefono ? `<strong>Tel:</strong> ${escaparHTML(nota.cliente.telefono)}<br/>` : ''}
         ${nota.cliente?.vendedor ? `<strong>Atendió:</strong> ${escaparHTML(nota.cliente.vendedor)}<br/>` : ''}
-        <strong>Pago:</strong> ${nombreMetodoPago(nota.metodoPago)}
+        ${!esCot ? `<strong>Pago:</strong> ${nombreMetodoPago(nota.metodoPago)}` : ''}
       </div>
       <div class="line"></div>
       <table>${filasHTML}</table>
@@ -776,15 +877,15 @@ function imprimirTicket58mm(nota) {
         <tr><td>Subtotal:</td><td style="text-align:right">${formatoMoneda(subtotal)}</td></tr>
         ${nota.ivaActivo ? `<tr><td>I.V.A. (16%):</td><td style="text-align:right">${formatoMoneda(iva)}</td></tr>` : ''}
         <tr><td><strong>TOTAL:</strong></td><td style="text-align:right"><strong>${formatoMoneda(total)}</strong></td></tr>
-        ${anticipo > 0 ? `<tr><td>Abonado:</td><td style="text-align:right">${formatoMoneda(anticipo)}</td></tr>` : ''}
-        ${anticipo > 0 ? `<tr><td><strong>Saldo:</strong></td><td style="text-align:right"><strong>${formatoMoneda(saldo)}</strong></td></tr>` : ''}
+        ${(!esCot && anticipo > 0) ? `<tr><td>Abonado:</td><td style="text-align:right">${formatoMoneda(anticipo)}</td></tr>` : ''}
+        ${(!esCot && anticipo > 0) ? `<tr><td><strong>Saldo:</strong></td><td style="text-align:right"><strong>${formatoMoneda(saldo)}</strong></td></tr>` : ''}
       </table>
       ${abonosHTML}
       ${nota.observaciones ? `<div class="line"></div><div style="font-size:10px">Obs: ${escaparHTML(nota.observaciones)}</div>` : ''}
       <div class="line"></div>
       <div class="center" style="font-size:10px;margin-top:6px">
         ${escaparHTML(cfg.mensaje || 'Gracias por su compra.')}<br/>
-        <strong>${nota.cancelada ? '*** CANCELADA ***' : (nota.cobrada ? '*** PAGADO ***' : '*** POR COBRAR ***')}</strong>
+        <strong>${esCot ? '*** COTIZACIÓN INFORMATIVA ***' : (nota.cancelada ? '*** CANCELADA ***' : (nota.cobrada ? '*** PAGADO ***' : '*** POR COBRAR ***'))}</strong>
       </div>
       <script>
         window.onload = function() { window.print(); setTimeout(() => window.close(), 400); };
@@ -796,8 +897,8 @@ function imprimirTicket58mm(nota) {
 }
 
 /* ─── COMPARTIR POR WHATSAPP ─── */
-function compartirPorWhatsApp() {
-  const nota = construirObjetoNota(estado.cobrada);
+function compartirPorWhatsApp(notaPersonalizada = null) {
+  const nota = notaPersonalizada || construirObjetoNota(estado.cobrada, estado.esCotizacion);
   if (!nota.productos.length) {
     mostrarToast('⚠️ Agrega productos antes de compartir');
     return;
@@ -805,6 +906,7 @@ function compartirPorWhatsApp() {
 
   const cfg = leerStorage(KEYS.CONFIG, { nombre: 'Nota de Remisión', mensaje: 'Gracias por su compra.' });
   const { subtotal, iva, total, anticipo, saldo } = obtenerTotalesNota(nota);
+  const esCot = !!nota.esCotizacion;
 
   const lineasProds = nota.productos.map(p => {
     const c = parseFloat(p.cantidad) || 0;
@@ -812,8 +914,10 @@ function compartirPorWhatsApp() {
     return `• ${c} x ${p.nombre} = ${formatoMoneda(c * pu)}`;
   }).join('\n');
 
-  let texto = `*${cfg.nombre || 'NOTA DE REMISIÓN'}*\n`;
-  texto += `Folio: *#${formatoFolio(nota.numero)}*\n`;
+  let texto = `*${cfg.nombre || (esCot ? 'COTIZACIÓN' : 'NOTA DE REMISIÓN')}*\n`;
+  texto += esCot
+    ? `📄 *COTIZACIÓN COT-${formatoFolio(nota.numero)}*\n`
+    : `Folio: *#${formatoFolio(nota.numero)}*\n`;
   texto += `Fecha: ${nota.cliente.fecha}\n`;
   if (nota.cliente.nombre) texto += `Cliente: ${nota.cliente.nombre}\n`;
   texto += `\n*Detalle:*\n${lineasProds}\n\n`;
@@ -822,12 +926,18 @@ function compartirPorWhatsApp() {
     texto += `I.V.A. (16%): ${formatoMoneda(iva)}\n`;
   }
   texto += `*TOTAL: ${formatoMoneda(total)}*\n`;
-  texto += `Método de pago: ${nombreMetodoPago(nota.metodoPago)}\n`;
-  if (anticipo > 0) {
-    texto += `Abonado: ${formatoMoneda(anticipo)}\n`;
-    texto += `*Saldo pendiente: ${formatoMoneda(saldo)}*\n`;
+
+  if (!esCot) {
+    texto += `Método de pago: ${nombreMetodoPago(nota.metodoPago)}\n`;
+    if (anticipo > 0) {
+      texto += `Abonado: ${formatoMoneda(anticipo)}\n`;
+      texto += `*Saldo pendiente: ${formatoMoneda(saldo)}*\n`;
+    }
+    texto += `Estado: ${nota.cancelada ? '❌ CANCELADA' : (nota.cobrada ? '✅ COBRADA' : '🕒 POR COBRAR')}\n`;
+  } else {
+    texto += `_Precios sujetos a disponibilidad._\n`;
   }
-  texto += `Estado: ${nota.cancelada ? '❌ CANCELADA' : (nota.cobrada ? '✅ COBRADA' : '🕒 POR COBRAR')}\n`;
+
   if (nota.observaciones) texto += `\nObs: ${nota.observaciones}\n`;
   if (cfg.mensaje) texto += `\n_${cfg.mensaje}_`;
 
@@ -915,6 +1025,8 @@ function inicializarEventos() {
     box.style.display = 'block';
   });
 
+  document.getElementById('btnGuardarCotizacion').addEventListener('click', guardarCotizacion);
+
   document.getElementById('btnGuardarPendiente').addEventListener('click', () => {
     const nota = guardarNotaEnHistorial(false);
     if (!nota) return;
@@ -924,7 +1036,7 @@ function inicializarEventos() {
 
   document.getElementById('btnCobrar').addEventListener('click', () => {
     if (estado.cobrada || estado.cancelada) {
-      imprimirTicket58mm(construirObjetoNota(estado.cobrada));
+      imprimirTicket58mm(construirObjetoNota(estado.cobrada, estado.esCotizacion));
       return;
     }
     const nota = guardarNotaEnHistorial(true);
@@ -941,7 +1053,7 @@ function inicializarEventos() {
     accionNuevaNota(true);
   });
 
-  document.getElementById('btnWhatsapp').addEventListener('click', compartirPorWhatsApp);
+  document.getElementById('btnWhatsapp').addEventListener('click', () => compartirPorWhatsApp());
 
   document.getElementById('btnCatalogo').addEventListener('click', abrirModalCatalogo);
   document.getElementById('btnCerrarCatalogo').addEventListener('click', () => {
@@ -999,12 +1111,13 @@ function mostrarVista(vista) {
     if (el) el.style.display = 'none';
   });
 
-  if (vista === 'pendientes' || vista === 'historial' || vista === 'iva') {
+  if (vista === 'pendientes' || vista === 'historial' || vista === 'iva' || vista === 'cotizaciones') {
     estado.vistaActual = vista;
     const titulos = {
       pendientes: 'Notas por Cobrar',
       historial: 'Historial de Ventas',
       iva: 'Notas con I.V.A.',
+      cotizaciones: 'Cotizaciones',
     };
     document.getElementById('historialTitulo').textContent = titulos[vista];
     document.getElementById('busquedaHistorialInput').value = '';
@@ -1014,10 +1127,12 @@ function mostrarVista(vista) {
     renderInventarioLista();
     document.getElementById('vistaInventario').style.display = 'flex';
   } else if (vista === 'gastos') {
+    cancelarEdicionGasto();
     document.getElementById('gastoFecha').value = hoyISO();
     renderGastosVista();
     document.getElementById('vistaGastos').style.display = 'flex';
   } else if (vista === 'clientes') {
+    cancelarEdicionCliente();
     renderClientesVista();
     document.getElementById('vistaClientes').style.display = 'flex';
   } else if (vista === 'reportes' || vista === 'finanzas') {
@@ -1025,11 +1140,7 @@ function mostrarVista(vista) {
     cambiarTabReporte(estado.tabReporteActual || 'corte');
     document.getElementById('vistaReportes').style.display = 'flex';
   } else if (vista === 'config') {
-    const cfg = leerStorage(KEYS.CONFIG, { nombre: '', mensaje: 'Gracias por su compra.', folioInicial: 1, logoUrl: '' });
-    document.getElementById('configNombre').value = cfg.nombre || '';
-    document.getElementById('configMensaje').value = cfg.mensaje || '';
-    document.getElementById('configFolio').value = cfg.folioInicial || 1;
-    document.getElementById('configLogoUrl').value = cfg.logoUrl || '';
+    cargarConfigEnFormulario();
     document.getElementById('vistaConfig').style.display = 'flex';
   }
 }
@@ -1071,12 +1182,59 @@ function actualizarBadgesPendientes() {
     menuBadge.style.display = 'none';
     menuSub.textContent = 'Sin pendientes';
   }
+
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const cotSub = document.getElementById('menuCotizacionesSub');
+  if (cotSub) {
+    cotSub.textContent = cots.length > 0
+      ? `${cots.length} cotización(es) guardada(s)`
+      : 'Presupuestos sin descontar stock';
+  }
 }
 
-/* ─── RENDER HISTORIAL / PENDIENTES / IVA ─── */
+/* ─── RENDER HISTORIAL / PENDIENTES / IVA / COTIZACIONES ─── */
 function renderHistorialLista() {
   const cont = document.getElementById('historialLista');
   const q = (document.getElementById('busquedaHistorialInput').value || '').trim().toLowerCase();
+
+  if (estado.vistaActual === 'cotizaciones') {
+    let cots = leerStorage(KEYS.COTIZACIONES, []);
+    if (q) {
+      cots = cots.filter(c =>
+        formatoFolio(c.numero).includes(q) ||
+        (c.cliente?.nombre || '').toLowerCase().includes(q)
+      );
+    }
+    if (!cots.length) {
+      cont.innerHTML = `<div class="empty-state">No hay cotizaciones guardadas.</div>`;
+      return;
+    }
+    cont.innerHTML = cots.map(c => {
+      const { total } = obtenerTotalesNota(c);
+      return `
+        <div class="card historial-card">
+          <div class="historial-top">
+            <div>
+              <strong>COT-${formatoFolio(c.numero)}</strong> · ${escaparHTML(c.cliente?.nombre || 'Público general')}
+              <div style="font-size:11px;color:#666">${escaparHTML(c.cliente?.fecha || '')} · ${c.productos?.length || 0} art.</div>
+            </div>
+            <span class="badge-estado iva">📄 COTIZACIÓN</span>
+          </div>
+          <div class="historial-montos">
+            <span>Total cotizado: <strong>${formatoMoneda(total)}</strong></span>
+          </div>
+          <div class="historial-acciones">
+            <button type="button" class="btn-card-action" onclick="abrirCotizacion('${c.id}')">👁️ Editar</button>
+            <button type="button" class="btn-card-action wa" onclick="compartirCotizacionId('${c.id}')">📲 WhatsApp</button>
+            <button type="button" class="btn-card-action success" onclick="convertirCotizacionANota('${c.id}')">✅ Convertir a Nota</button>
+            <button type="button" class="btn-card-action danger" onclick="eliminarCotizacion('${c.id}')">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
   let lista = leerStorage(KEYS.NOTAS, []);
 
   if (estado.vistaActual === 'pendientes') {
@@ -1137,6 +1295,21 @@ function renderHistorialLista() {
       </div>
     `;
   }).join('');
+}
+
+function abrirCotizacion(id) {
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const cot = cots.find(c => c.id === id);
+  if (!cot) return;
+  cerrarVista('historial');
+  cargarNotaEnEditor({ ...cot, esCotizacion: true });
+  mostrarToast(`📄 Cotización COT-${formatoFolio(cot.numero)} cargada`);
+}
+
+function compartirCotizacionId(id) {
+  const cots = leerStorage(KEYS.COTIZACIONES, []);
+  const cot = cots.find(c => c.id === id);
+  if (cot) compartirPorWhatsApp({ ...cot, esCotizacion: true });
 }
 
 function abrirNotaDesdeHistorial(id) {
@@ -1427,11 +1600,16 @@ function cerrarEscaner() {
   }
 }
 
-/* ─── GASTOS ─── */
+/* ─── GASTOS (REGISTRAR, EDITAR Y ELIMINAR) ─── */
 function setGastoCat(btn, cat) {
   estado.gastoCategoria = cat;
   document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
+  if (btn) {
+    btn.classList.add('active');
+  } else {
+    const match = Array.from(document.querySelectorAll('.cat-btn')).find(b => b.dataset.cat === cat);
+    if (match) match.classList.add('active');
+  }
 }
 
 function accionGuardarGasto() {
@@ -1445,6 +1623,25 @@ function accionGuardarGasto() {
   }
 
   const gastos = leerStorage(KEYS.GASTOS, []);
+
+  if (estado.editandoGastoId) {
+    const idx = gastos.findIndex(g => g.id === estado.editandoGastoId);
+    if (idx >= 0) {
+      gastos[idx] = {
+        ...gastos[idx],
+        categoria: estado.gastoCategoria,
+        concepto,
+        monto,
+        fecha,
+      };
+    }
+    guardarStorage(KEYS.GASTOS, gastos);
+    cancelarEdicionGasto();
+    renderGastosVista();
+    mostrarToast('✏️ Gasto actualizado');
+    return;
+  }
+
   gastos.unshift({
     id: generarId(),
     categoria: estado.gastoCategoria,
@@ -1458,6 +1655,42 @@ function accionGuardarGasto() {
   document.getElementById('gastoMonto').value = '';
   renderGastosVista();
   mostrarToast('💸 Gasto registrado');
+}
+
+function editarGasto(id) {
+  const gastos = leerStorage(KEYS.GASTOS, []);
+  const g = gastos.find(item => item.id === id);
+  if (!g) return;
+
+  estado.editandoGastoId = id;
+  setGastoCat(null, g.categoria || '📋 Otros');
+  document.getElementById('gastoConcepto').value = g.concepto || '';
+  document.getElementById('gastoMonto').value = g.monto || '';
+  document.getElementById('gastoFecha').value = g.fecha || hoyISO();
+
+  document.getElementById('gastoFormTitulo').textContent = 'EDITANDO GASTO';
+  document.getElementById('btnGuardarGasto').textContent = '💾 Actualizar Gasto';
+  document.getElementById('btnCancelarEditGasto').style.display = 'inline-block';
+  document.getElementById('vistaGastos').scrollTop = 0;
+}
+
+function cancelarEdicionGasto() {
+  estado.editandoGastoId = null;
+  document.getElementById('gastoConcepto').value = '';
+  document.getElementById('gastoMonto').value = '';
+  document.getElementById('gastoFecha').value = hoyISO();
+  document.getElementById('gastoFormTitulo').textContent = 'REGISTRAR NUEVO GASTO';
+  document.getElementById('btnGuardarGasto').textContent = '💾 Registrar Gasto';
+  document.getElementById('btnCancelarEditGasto').style.display = 'none';
+}
+
+function eliminarGasto(id) {
+  if (!confirm('¿Eliminar este gasto?')) return;
+  const gastos = leerStorage(KEYS.GASTOS, []).filter(g => g.id !== id);
+  guardarStorage(KEYS.GASTOS, gastos);
+  if (estado.editandoGastoId === id) cancelarEdicionGasto();
+  renderGastosVista();
+  mostrarToast('🗑️ Gasto eliminado');
 }
 
 function renderGastosVista() {
@@ -1486,11 +1719,15 @@ function renderGastosVista() {
         </div>
         <div style="font-weight:700;color:#e67e22">${formatoMoneda(g.monto)}</div>
       </div>
+      <div class="historial-acciones">
+        <button type="button" class="btn-card-action" onclick="editarGasto('${g.id}')">✏️ Editar</button>
+        <button type="button" class="btn-card-action danger" onclick="eliminarGasto('${g.id}')">🗑️ Eliminar</button>
+      </div>
     </div>
   `).join('');
 }
 
-/* ─── CLIENTES ─── */
+/* ─── CLIENTES (USAR EN NOTA, EDITAR Y ELIMINAR) ─── */
 function renderClientesVista() {
   const clientes = leerStorage(KEYS.CLIENTES, []);
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
@@ -1501,7 +1738,7 @@ function renderClientesVista() {
     return;
   }
 
-  cont.innerHTML = clientes.map(c => {
+  cont.innerHTML = clientes.map((c, idx) => {
     const notasCli = historial.filter(n => (n.cliente?.nombre || '').trim().toLowerCase() === c.nombre.trim().toLowerCase());
     const comprado = notasCli.reduce((s, n) => s + obtenerTotalesNota(n).total, 0);
     return `
@@ -1509,16 +1746,89 @@ function renderClientesVista() {
         <div class="historial-top">
           <div>
             <strong>${escaparHTML(c.nombre)}</strong>
-            <div style="font-size:11px;color:#666">${escaparHTML(c.telefono || 'Sin teléfono')} ${c.direccion ? '· ' + escaparHTML(c.direccion) : ''}</div>
+            <div style="font-size:11px;color:#666">${escaparHTML(c.telefono || 'Sin teléfono')} ${c.email ? '· ' + escaparHTML(c.email) : ''}</div>
+            ${c.direccion ? `<div style="font-size:11px;color:#777">${escaparHTML(c.direccion)}</div>` : ''}
           </div>
           <div style="text-align:right">
             <div style="font-weight:700;color:#2B3A8F">${formatoMoneda(comprado)}</div>
             <div style="font-size:10px;color:#666">${notasCli.length} nota(s)</div>
           </div>
         </div>
+        <div class="historial-acciones">
+          <button type="button" class="btn-card-action success" onclick="usarClienteEnNota(${idx})">📝 Usar en nota</button>
+          <button type="button" class="btn-card-action" onclick="editarCliente(${idx})">✏️ Editar</button>
+          <button type="button" class="btn-card-action danger" onclick="eliminarCliente(${idx})">🗑️ Eliminar</button>
+        </div>
       </div>
     `;
   }).join('');
+}
+
+function usarClienteEnNota(idx) {
+  const clientes = leerStorage(KEYS.CLIENTES, []);
+  const c = clientes[idx];
+  if (!c) return;
+  cerrarVista('clientes');
+  if (estado.cobrada || estado.cancelada) {
+    accionNuevaNota(true);
+  }
+  document.getElementById('clienteNombre').value = c.nombre || '';
+  document.getElementById('clienteTelefono').value = c.telefono || '';
+  document.getElementById('clienteDireccion').value = c.direccion || '';
+  document.getElementById('clienteEmail').value = c.email || '';
+  guardarBorrador();
+  mostrarToast(`👤 Cliente "${c.nombre}" cargado en la nota`);
+}
+
+function editarCliente(idx) {
+  const clientes = leerStorage(KEYS.CLIENTES, []);
+  const c = clientes[idx];
+  if (!c) return;
+  estado.editandoClienteIdx = idx;
+  document.getElementById('editCliNombre').value = c.nombre || '';
+  document.getElementById('editCliTelefono').value = c.telefono || '';
+  document.getElementById('editCliEmail').value = c.email || '';
+  document.getElementById('editCliDireccion').value = c.direccion || '';
+  document.getElementById('clienteEditCard').style.display = 'block';
+  document.getElementById('vistaClientes').scrollTop = 0;
+}
+
+function guardarEdicionCliente() {
+  if (estado.editandoClienteIdx === null) return;
+  const nombre = document.getElementById('editCliNombre').value.trim();
+  if (!nombre) {
+    mostrarToast('⚠️ El nombre no puede quedar vacío');
+    return;
+  }
+  const clientes = leerStorage(KEYS.CLIENTES, []);
+  if (!clientes[estado.editandoClienteIdx]) return;
+
+  clientes[estado.editandoClienteIdx] = {
+    nombre,
+    telefono: document.getElementById('editCliTelefono').value.trim(),
+    email: document.getElementById('editCliEmail').value.trim(),
+    direccion: document.getElementById('editCliDireccion').value.trim(),
+  };
+  guardarStorage(KEYS.CLIENTES, clientes);
+  cancelarEdicionCliente();
+  renderClientesVista();
+  mostrarToast('💾 Datos del cliente actualizados');
+}
+
+function cancelarEdicionCliente() {
+  estado.editandoClienteIdx = null;
+  const card = document.getElementById('clienteEditCard');
+  if (card) card.style.display = 'none';
+}
+
+function eliminarCliente(idx) {
+  if (!confirm('¿Eliminar este cliente del directorio? (Sus notas históricas no se borrarán)')) return;
+  const clientes = leerStorage(KEYS.CLIENTES, []);
+  clientes.splice(idx, 1);
+  guardarStorage(KEYS.CLIENTES, clientes);
+  if (estado.editandoClienteIdx === idx) cancelarEdicionCliente();
+  renderClientesVista();
+  mostrarToast('🗑️ Cliente eliminado');
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1739,7 +2049,6 @@ function renderTabFinanzas() {
   const ingresoReal = ventasCobradas + abonosEnPendientes;
   const utilidad = ingresoReal - totalGastos;
 
-  // Top 5 productos más vendidos
   const prodMap = new Map();
   historial.forEach(n => {
     (n.productos || []).forEach(p => {
@@ -1768,7 +2077,6 @@ function renderTabFinanzas() {
       `).join('')
     : `<div style="padding:16px;text-align:center;font-size:12px;color:#888">Aún no hay productos vendidos.</div>`;
 
-  // Gastos por categoría
   const catMap = new Map();
   gastos.forEach(g => {
     const cat = g.categoria || '📋 Otros';
@@ -1960,10 +2268,11 @@ function renderTabExcel() {
 function descargarRespaldoJSON() {
   const paquete = {
     app: 'NotaDeRemisionPWA',
-    version: 1,
+    version: 2,
     exportadoEn: new Date().toISOString(),
     datos: {
       notas: leerStorage(KEYS.NOTAS, []),
+      cotizaciones: leerStorage(KEYS.COTIZACIONES, []),
       catalogo: leerStorage(KEYS.CATALOGO, []),
       clientes: leerStorage(KEYS.CLIENTES, []),
       gastos: leerStorage(KEYS.GASTOS, []),
@@ -2003,6 +2312,7 @@ function restaurarRespaldoJSON(inputEl) {
       const ok = confirm(
         `¿Restaurar esta copia de seguridad?\n\n` +
         `• Notas: ${(datos.notas || []).length}\n` +
+        `• Cotizaciones: ${(datos.cotizaciones || []).length}\n` +
         `• Productos: ${(datos.catalogo || []).length}\n` +
         `• Clientes: ${(datos.clientes || []).length}\n` +
         `• Gastos: ${(datos.gastos || []).length}\n\n` +
@@ -2015,6 +2325,7 @@ function restaurarRespaldoJSON(inputEl) {
       }
 
       if (Array.isArray(datos.notas)) guardarStorage(KEYS.NOTAS, datos.notas);
+      if (Array.isArray(datos.cotizaciones)) guardarStorage(KEYS.COTIZACIONES, datos.cotizaciones);
       if (Array.isArray(datos.catalogo)) guardarStorage(KEYS.CATALOGO, datos.catalogo);
       if (Array.isArray(datos.clientes)) guardarStorage(KEYS.CLIENTES, datos.clientes);
       if (Array.isArray(datos.gastos)) guardarStorage(KEYS.GASTOS, datos.gastos);
@@ -2033,6 +2344,7 @@ function restaurarRespaldoJSON(inputEl) {
 
 function renderTabRespaldo() {
   const nNotas = leerStorage(KEYS.NOTAS, []).length;
+  const nCots = leerStorage(KEYS.COTIZACIONES, []).length;
   const nProds = leerStorage(KEYS.CATALOGO, []).length;
   const nClientes = leerStorage(KEYS.CLIENTES, []).length;
   const nGastos = leerStorage(KEYS.GASTOS, []).length;
@@ -2051,6 +2363,7 @@ function renderTabRespaldo() {
 
           <div style="background:#F4F6FA;padding:10px 12px;border-radius:9px;font-size:12px;color:#333;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
             <span>🧾 Notas: <strong>${nNotas}</strong></span>
+            <span>📄 Cotiz.: <strong>${nCots}</strong></span>
             <span>📦 Productos: <strong>${nProds}</strong></span>
             <span>👥 Clientes: <strong>${nClientes}</strong></span>
             <span>💸 Gastos: <strong>${nGastos}</strong></span>
@@ -2082,7 +2395,64 @@ function renderTabRespaldo() {
   `;
 }
 
-/* ─── CONFIGURACIÓN ─── */
+/* ─── CONFIGURACIÓN Y SUBIDA DE LOGO DESDE GALERÍA ─── */
+function cargarConfigEnFormulario() {
+  const cfg = leerStorage(KEYS.CONFIG, { nombre: '', mensaje: 'Gracias por su compra.', folioInicial: 1, logoUrl: '' });
+  document.getElementById('configNombre').value = cfg.nombre || '';
+  document.getElementById('configMensaje').value = cfg.mensaje || '';
+  document.getElementById('configFolio').value = cfg.folioInicial || 1;
+  document.getElementById('configLogoUrl').value = cfg.logoUrl || '';
+  actualizarPreviewLogoConfig(cfg.logoUrl || '');
+}
+
+function actualizarPreviewLogoConfig(src) {
+  const wrap = document.getElementById('configLogoPreviewWrap');
+  const img = document.getElementById('configLogoPreviewImg');
+  if (src && src.trim()) {
+    img.src = src.trim();
+    wrap.style.display = 'flex';
+  } else {
+    img.src = '';
+    wrap.style.display = 'none';
+  }
+}
+
+function procesarLogoDesdeGaleria(inputEl) {
+  const file = inputEl.files && inputEl.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const img = new Image();
+    img.onload = function() {
+      const maxAncho = 360;
+      const escala = img.width > maxAncho ? (maxAncho / img.width) : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * escala);
+      canvas.height = Math.round(img.height * escala);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // Comprimir como PNG si tiene transparencia o JPEG ligero
+      const esPng = file.type === 'image/png';
+      const dataUrl = esPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82);
+
+      document.getElementById('configLogoUrl').value = dataUrl;
+      actualizarPreviewLogoConfig(dataUrl);
+      mostrarToast('🖼️ Logo cargado. Toca "Guardar Configuración"');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function quitarLogoConfig() {
+  document.getElementById('configLogoUrl').value = '';
+  const fileInput = document.getElementById('configLogoFile');
+  if (fileInput) fileInput.value = '';
+  actualizarPreviewLogoConfig('');
+}
+
 function guardarConfig() {
   const cfg = {
     nombre: document.getElementById('configNombre').value.trim(),
@@ -2096,7 +2466,7 @@ function guardarConfig() {
 }
 
 function confirmarReinicioTotal() {
-  if (!confirm('¿Estás seguro de borrar TODAS las notas, inventario, clientes y gastos de este dispositivo?')) return;
+  if (!confirm('¿Estás seguro de borrar TODAS las notas, cotizaciones, inventario, clientes y gastos de este dispositivo?')) return;
   Object.values(KEYS).forEach(k => localStorage.removeItem(k));
   location.reload();
 }
