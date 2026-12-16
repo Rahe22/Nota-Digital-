@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   NOTA DE REMISIÓN — Lógica Completa + Logo Galería + Edición Gastos/Clientes + Cotizaciones
+   NOTA DE REMISIÓN — Lógica Completa + IndexedDB + Pistola Bluetooth
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -11,6 +11,159 @@ const KEYS = {
   GASTOS: 'nota_remision_gastos_v1',
   CONFIG: 'nota_remision_config_v1',
 };
+
+/* ─── MOTOR DE ALMACENAMIENTO INDEXEDDB (SIN LÍMITE DE 5 MB) ─── */
+const NotaDB = (() => {
+  const DB_NAME = 'NotaRemisionDB';
+  const DB_VERSION = 1;
+  const STORE_NAME = 'kv_store';
+  const cache = new Map();
+  let dbInstance = null;
+
+  function abrirDB() {
+    return new Promise((resolve) => {
+      if (!window.indexedDB) {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME);
+        }
+      };
+      req.onsuccess = (e) => {
+        dbInstance = e.target.result;
+        resolve(dbInstance);
+      };
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  function leerTodosIDB(db) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const reqKeys = store.getAllKeys();
+        const reqVals = store.getAll();
+        tx.oncomplete = () => {
+          const keys = reqKeys.result || [];
+          const vals = reqVals.result || [];
+          keys.forEach((k, i) => cache.set(k, vals[i]));
+          resolve(true);
+        };
+        tx.onerror = () => resolve(false);
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  }
+
+  function escribirIDB(key, valor) {
+    if (!dbInstance) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      try {
+        const tx = dbInstance.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(valor, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  }
+
+  function eliminarIDB(key) {
+    if (!dbInstance) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      try {
+        const tx = dbInstance.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function init() {
+    const db = await abrirDB();
+    if (db) {
+      await leerTodosIDB(db);
+    }
+    // Migración automática transparente desde localStorage si hay datos previos
+    const todasLasKeys = Object.values(KEYS);
+    for (const k of todasLasKeys) {
+      if (!cache.has(k)) {
+        try {
+          const raw = localStorage.getItem(k);
+          if (raw !== null) {
+            const parsed = JSON.parse(raw);
+            cache.set(k, parsed);
+            if (db) await escribirIDB(k, parsed);
+          }
+        } catch (e) {}
+      }
+    }
+  }
+
+  function get(key, fallback) {
+    if (cache.has(key)) {
+      const val = cache.get(key);
+      return val !== undefined && val !== null ? val : fallback;
+    }
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        cache.set(key, parsed);
+        return parsed;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+
+  function set(key, valor) {
+    cache.set(key, valor);
+    escribirIDB(key, valor);
+    // Espejo ligero en localStorage solo si cabe (si excede 5 MB, IndexedDB ya lo respaldó)
+    try {
+      localStorage.setItem(key, JSON.stringify(valor));
+    } catch (e) {}
+  }
+
+  function remove(key) {
+    cache.delete(key);
+    eliminarIDB(key);
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {}
+  }
+
+  async function clearAll() {
+    cache.clear();
+    Object.values(KEYS).forEach(k => {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+    if (dbInstance) {
+      await new Promise((resolve) => {
+        try {
+          const tx = dbInstance.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).clear();
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
+        }
+      });
+    }
+  }
+
+  return { init, get, set, remove, clearAll };
+})();
 
 let estado = {
   notaId: null,
@@ -70,20 +223,11 @@ function generarId() {
 }
 
 function leerStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch (e) {
-    return fallback;
-  }
+  return NotaDB.get(key, fallback);
 }
 
 function guardarStorage(key, valor) {
-  try {
-    localStorage.setItem(key, JSON.stringify(valor));
-  } catch (e) {
-    mostrarToast('⚠️ Memoria llena en el navegador');
-  }
+  NotaDB.set(key, valor);
 }
 
 function mostrarToast(msg) {
@@ -103,8 +247,9 @@ function escaparHTML(str) {
     .replace(/"/g, '&quot;');
 }
 
-/* ─── INICIALIZACIÓN ─── */
-document.addEventListener('DOMContentLoaded', () => {
+/* ─── INICIALIZACIÓN (ESPERA A INDEXEDDB) ─── */
+document.addEventListener('DOMContentLoaded', async () => {
+  await NotaDB.init();
   estado.fechaCorte = hoyISO();
   aplicarConfigVisual();
   inicializarEventos();
@@ -273,12 +418,15 @@ function actualizarUIEstadoNota() {
   const idsInputs = [
     'clienteNombre', 'clienteTelefono', 'clienteVendedor', 'clienteDireccion',
     'clienteEmail', 'clienteFecha', 'ivaToggle', 'fiscalRFC', 'fiscalCP',
-    'fiscalRegimen', 'facturadaToggle', 'anticipoInput', 'observaciones'
+    'fiscalRegimen', 'facturadaToggle', 'anticipoInput', 'observaciones', 'inputCodigoRapido'
   ];
   idsInputs.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = bloqueada;
   });
+
+  const btnCodRapido = document.getElementById('btnAgregarPorCodigo');
+  if (btnCodRapido) btnCodRapido.disabled = bloqueada;
 
   document.getElementById('btnAgregarFila').style.display = bloqueada ? 'none' : 'block';
   document.getElementById('btnGuardarCotizacion').style.display = bloqueada ? 'none' : 'block';
@@ -294,6 +442,44 @@ function actualizarUIEstadoNota() {
   document.getElementById('ivaLabel').textContent = estado.ivaActivo ? 'I.V.A. (16% activo)' : 'I.V.A. (desactivado)';
   document.getElementById('totalIva').style.color = estado.ivaActivo ? '#2B3A8F' : '#aaa';
   document.getElementById('facturadaCheck').textContent = estado.facturada ? '✓' : '○';
+}
+
+/* ─── PISTOLA LECTORA BLUETOOTH (HID) / BÚSQUEDA POR CLAVE ─── */
+function procesarCodigoRapido() {
+  if (estado.cobrada || estado.cancelada) {
+    mostrarToast('🔒 Nota bloqueada');
+    return;
+  }
+  const input = document.getElementById('inputCodigoRapido');
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) return;
+
+  const q = raw.toLowerCase();
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+
+  // 1. Buscar coincidencia exacta por código/clave
+  let encontrado = catalogo.find(c => (c.codigo || '').trim().toLowerCase() === q);
+
+  // 2. Si no hay código exacto, buscar coincidencia exacta por nombre
+  if (!encontrado) {
+    encontrado = catalogo.find(c => (c.nombre || '').trim().toLowerCase() === q);
+  }
+
+  if (encontrado) {
+    agregarProductoANota(encontrado);
+    mostrarToast(`🔫 +1 ${encontrado.nombre} (${formatoMoneda(encontrado.precioUnitario)})`);
+  } else {
+    agregarProductoANota({
+      codigo: raw,
+      nombre: `Producto ${raw}`,
+      precioUnitario: 0,
+    });
+    mostrarToast(`⚠️ Clave "${raw}" no registrada (agregada con $0.00)`);
+  }
+
+  input.value = '';
+  input.focus();
 }
 
 /* ─── PRODUCTOS EN LA NOTA (CON AUTORRELLENO Y ETIQUETAS CLARAS) ─── */
@@ -597,7 +783,7 @@ function guardarCotizacion() {
 
   guardarStorage(KEYS.COTIZACIONES, cots);
   guardarClienteSiAplica(cot.cliente);
-  localStorage.removeItem(KEYS.BORRADOR);
+  NotaDB.remove(KEYS.BORRADOR);
   actualizarBadgesPendientes();
   mostrarToast(`📄 Cotización COT-${formatoFolio(cot.numero)} guardada (sin descontar stock)`);
   accionNuevaNota(true);
@@ -622,7 +808,6 @@ function convertirCotizacionANota(cotId) {
     },
   };
 
-  // Eliminar de cotizaciones al convertirse en nota activa
   const restantes = cots.filter(c => c.id !== cotId);
   guardarStorage(KEYS.COTIZACIONES, restantes);
 
@@ -649,7 +834,6 @@ function guardarNotaEnHistorial(cobradaFlag) {
     return null;
   }
 
-  // Si venía abierta desde una cotización, asignarle folio real de nota y quitarla de cotizaciones
   if (estado.esCotizacion) {
     nota.id = generarId();
     nota.numero = siguienteFolioDisponible();
@@ -660,7 +844,6 @@ function guardarNotaEnHistorial(cobradaFlag) {
   const { total, anticipo, saldo } = obtenerTotalesNota(nota);
 
   if (cobradaFlag) {
-    // Si escribió un anticipo explícito menor al total, queda como saldo pendiente en "Por Cobrar"
     if (anticipo > 0 && saldo > 0.009) {
       nota.cobrada = false;
       nota.fechaCobro = '';
@@ -672,7 +855,6 @@ function guardarNotaEnHistorial(cobradaFlag) {
         }];
       }
     } else {
-      // Si el anticipo está vacío (0) o cubre el 100%, se cobra completa en ese momento
       nota.cobrada = true;
       nota.fechaCobro = hoyISO();
       nota.anticipo = total.toFixed(2);
@@ -685,7 +867,6 @@ function guardarNotaEnHistorial(cobradaFlag) {
       }
     }
   } else {
-    // Botón: GUARDAR COMO "POR COBRAR"
     nota.cobrada = false;
     nota.fechaCobro = '';
     if (anticipo > 0 && (!nota.abonos || nota.abonos.length === 0)) {
@@ -717,7 +898,7 @@ function guardarNotaEnHistorial(cobradaFlag) {
 
   guardarStorage(KEYS.NOTAS, historial);
   guardarClienteSiAplica(nota.cliente);
-  localStorage.removeItem(KEYS.BORRADOR);
+  NotaDB.remove(KEYS.BORRADOR);
   actualizarBadgesPendientes();
   return nota;
 }
@@ -986,6 +1167,21 @@ function inicializarEventos() {
     renderProductos();
     guardarBorrador();
   });
+
+  // Eventos de pistola lectora Bluetooth (HID) y botón rápido
+  const inputCod = document.getElementById('inputCodigoRapido');
+  const btnCod = document.getElementById('btnAgregarPorCodigo');
+  if (inputCod) {
+    inputCod.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        procesarCodigoRapido();
+      }
+    });
+  }
+  if (btnCod) {
+    btnCod.addEventListener('click', procesarCodigoRapido);
+  }
 
   document.getElementById('ivaToggle').addEventListener('change', (e) => {
     estado.ivaActivo = e.target.checked;
@@ -2293,7 +2489,7 @@ function renderTabExcel() {
 function descargarRespaldoJSON() {
   const paquete = {
     app: 'NotaDeRemisionPWA',
-    version: 2,
+    version: 3,
     exportadoEn: new Date().toISOString(),
     datos: {
       notas: leerStorage(KEYS.NOTAS, []),
@@ -2356,8 +2552,8 @@ function restaurarRespaldoJSON(inputEl) {
       if (Array.isArray(datos.gastos)) guardarStorage(KEYS.GASTOS, datos.gastos);
       if (datos.config && typeof datos.config === 'object') guardarStorage(KEYS.CONFIG, datos.config);
 
-      localStorage.removeItem(KEYS.BORRADOR);
-      mostrarToast('✅ Datos restaurados. Recargando...');
+      NotaDB.remove(KEYS.BORRADOR);
+      mostrarToast('✅ Datos restaurados en IndexedDB. Recargando...');
       setTimeout(() => location.reload(), 900);
     } catch (err) {
       mostrarToast('⚠️ Error al leer el archivo JSON');
@@ -2458,7 +2654,6 @@ function procesarLogoDesdeGaleria(inputEl) {
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      // Comprimir como PNG si tiene transparencia o JPEG ligero
       const esPng = file.type === 'image/png';
       const dataUrl = esPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82);
 
@@ -2490,8 +2685,8 @@ function guardarConfig() {
   mostrarToast('⚙️ Configuración guardada');
 }
 
-function confirmarReinicioTotal() {
+async function confirmarReinicioTotal() {
   if (!confirm('¿Estás seguro de borrar TODAS las notas, cotizaciones, inventario, clientes y gastos de este dispositivo?')) return;
-  Object.values(KEYS).forEach(k => localStorage.removeItem(k));
+  await NotaDB.clearAll();
   location.reload();
 }
