@@ -1894,3 +1894,81 @@ html, body {
   cursor: pointer;
   text-align: center;
 }
+
+/* =============================================
+   PANTALLA DE LOGIN Y ROLES (SUPABASE)
+============================================= */
+.login-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: linear-gradient(135deg, #2B3A8F 0%, #1a2460 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.login-card {
+  background: #fff;
+  width: 100%;
+  max-width: 380px;
+  border-radius: 16px;
+  padding: 28px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+.login-logo {
+  font-size: 2.5rem;
+  text-align: center;
+}
+
+.login-title {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #1a1a2e;
+  text-align: center;
+}
+
+.login-sub {
+  font-size: 12px;
+  color: #666;
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.login-error {
+  background: #FFEBEE;
+  color: #c0392b;
+  border: 1px solid #f5c6cb;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.navbar-rol-pill {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+  letter-spacing: 0.4px;
+}
+
+.menu-usuario-info {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #666;
+}
