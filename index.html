@@ -25,6 +25,7 @@
   <header class="navbar">
     <span class="navbar-title">Nota de Remisión</span>
     <div class="navbar-right">
+      <button type="button" class="btn-venta-rapida-nav" id="btnAbrirVentaRapida" onclick="abrirVentaRapida()" title="Abrir Modo Venta Rápida">⚡ Rápida</button>
       <div class="navbar-badge-wrap" id="badgeContainer" style="display:none" onclick="mostrarVista('pendientes')" title="Notas por cobrar">
         <span class="navbar-badge" id="navbarBadge">0</span>
       </div>
@@ -230,6 +231,85 @@
 
   </main>
 
+  <!-- ═══ VISTA: MODO VENTA RÁPIDA (MOSTRADOR / POS) ═══ -->
+  <section class="vista-secundaria" id="vistaVentaRapida" style="display:none">
+    <div class="vista-header">
+      <button type="button" class="btn-back" onclick="cerrarVentaRapida()">‹ Nota</button>
+      <span class="vista-titulo">⚡ Venta Rápida</span>
+      <span class="vr-folio-badge" id="vrFolioBadge">No. 0001</span>
+    </div>
+
+    <div class="vr-layout">
+      <!-- COLUMNA IZQUIERDA: CATÁLOGO DE PRODUCTOS -->
+      <div class="vr-catalogo-panel">
+        <div class="vr-search-bar">
+          <div class="catalogo-busqueda flex1" style="background:#fff;margin:0">
+            <span>🔍</span>
+            <input type="text" id="vrBuscarInput" class="campo-input-flat" placeholder="Buscar por nombre o clave..." autocomplete="off" />
+          </div>
+          <button type="button" class="catalogo-btn escaner-btn" id="btnVrEscanear" onclick="document.getElementById('btnEscanear').click()">📷 Escanear</button>
+        </div>
+
+        <div class="vr-pistola-bar">
+          <input type="text" id="vrCodigoInput" class="campo-input flex1" placeholder="🔫 Pistola Bluetooth o clave (Enter)..." autocomplete="off" style="padding:7px 10px;font-size:13px" />
+          <button type="button" class="btn-primary-small" id="btnVrAgregarCodigo" style="padding:8px 11px">＋</button>
+        </div>
+
+        <div class="vr-grid-productos" id="vrGridProductos"></div>
+      </div>
+
+      <!-- COLUMNA DERECHA: TICKET VIVO / CARRITO -->
+      <div class="vr-ticket-panel">
+        <div class="vr-ticket-header">
+          <span class="vr-ticket-titulo">🛒 NOTA ACTUAL</span>
+          <button type="button" class="btn-vr-limpiar" id="btnVrLimpiar" onclick="vrLimpiarCarrito()" title="Vaciar carrito">🗑️ Limpiar</button>
+        </div>
+
+        <div class="vr-carrito-lista" id="vrCarritoLista">
+          <div class="vr-carrito-vacio">Toca un producto o escanea un código para agregarlo aquí.</div>
+        </div>
+
+        <div class="vr-resumen">
+          <div class="vr-resumen-row">
+            <span>Subtotal</span>
+            <span id="vrSubtotal">$0.00</span>
+          </div>
+          <div class="vr-resumen-row vr-descuento-row">
+            <span>Descuento ($)</span>
+            <input type="number" inputmode="decimal" id="vrDescuentoInput" class="vr-descuento-input" placeholder="0.00" min="0" />
+          </div>
+          <div class="vr-resumen-total">
+            <span>TOTAL</span>
+            <span id="vrTotal">$0.00</span>
+          </div>
+
+          <div class="metodo-botones" style="gap:6px;margin-top:8px">
+            <button type="button" class="metodo-btn active" id="vrBtnEfectivo" onclick="vrSetMetodoPago('efectivo')" style="padding:8px 4px;font-size:12px">💵 Efectivo</button>
+            <button type="button" class="metodo-btn" id="vrBtnTransferencia" onclick="vrSetMetodoPago('transferencia')" style="padding:8px 4px;font-size:12px">🏦 Transfer.</button>
+            <button type="button" class="metodo-btn" id="vrBtnTarjeta" onclick="vrSetMetodoPago('tarjeta')" style="padding:8px 4px;font-size:12px">💳 Tarjeta</button>
+          </div>
+
+          <div class="vr-cambio-box" id="vrCambioBox">
+            <div class="vr-cambio-label">¿Con cuánto paga?</div>
+            <div class="vr-billetes-row">
+              <button type="button" class="vr-billete-btn" onclick="vrSetPagoCon(200)">$200</button>
+              <button type="button" class="vr-billete-btn" onclick="vrSetPagoCon(500)">$500</button>
+              <button type="button" class="vr-billete-btn" onclick="vrSetPagoCon(1000)">$1,000</button>
+              <button type="button" class="vr-billete-btn" onclick="vrSetPagoExacto()">Exacto</button>
+            </div>
+            <div class="vr-cambio-calc">
+              <input type="number" inputmode="decimal" id="vrPagoConInput" class="campo-input" placeholder="Monto recibido $" style="width:120px;padding:6px 8px;font-size:13px" />
+              <div class="vr-cambio-resultado" id="vrCambioResultado">CAMBIO: $0.00</div>
+            </div>
+          </div>
+
+          <button type="button" class="btn-cobrar" id="btnVrCobrar" onclick="vrCobrarEImprimir()" style="margin-top:10px;padding:13px;font-size:14px">🖨️ COBRAR E IMPRIMIR TICKET</button>
+          <button type="button" class="btn-outline-gray" id="btnVrPasarNota" onclick="vrPasarANotaCompleta()" style="width:100%;margin-top:6px;padding:10px;font-size:12px">↗ Pasar a Nota Completa</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ═══ MODAL MENÚ PRINCIPAL ═══ -->
   <div class="overlay" id="overlayMenu" style="display:none">
     <div class="menu-sheet">
@@ -238,6 +318,15 @@
         <button type="button" class="btn-cerrar-modal" onclick="cerrarMenu()">✕</button>
       </div>
       <div class="menu-lista">
+        <button type="button" class="menu-opcion" onclick="cerrarMenu(); abrirVentaRapida()">
+          <div class="menu-opcion-icon" style="background:#FFF8E1">⚡</div>
+          <div class="menu-opcion-info">
+            <span class="menu-opcion-label">Venta Rápida (POS)</span>
+            <span class="menu-opcion-sub">Cobrar en 2 toques desde el catálogo</span>
+          </div>
+          <span class="menu-chevron">›</span>
+        </button>
+
         <button type="button" class="menu-opcion" onclick="accionNuevaNota(); cerrarMenu()">
           <div class="menu-opcion-icon" style="background:#EEF0FF">📝</div>
           <div class="menu-opcion-info">
