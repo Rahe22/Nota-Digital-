@@ -14,12 +14,27 @@
   <meta name="apple-mobile-web-app-title" content="Nota Digital">
   <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/1055/1055646.png">
 
+  <!-- SDK oficial de Supabase para nube y tiempo real -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- Librería ligera para escanear códigos de barras y QR con la cámara -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <!-- Librería ligera para generar códigos de barras lineales compactos -->
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer></script>
 </head>
 <body>
+
+  <!-- ═══ PANTALLA DE LOGIN (SUPABASE) ═══ -->
+  <div id="loginScreen" class="login-screen" style="display:flex">
+    <div class="login-card">
+      <div class="login-logo">🔐</div>
+      <div class="login-title">Nota Digital POS</div>
+      <div class="login-sub">Inicia sesión para sincronizar iPhone e iPad</div>
+      <input type="email" id="loginEmail" class="campo-input" placeholder="Correo electrónico" autocomplete="email" />
+      <input type="password" id="loginPassword" class="campo-input" placeholder="Contraseña" autocomplete="current-password" />
+      <div id="loginError" class="login-error" style="display:none"></div>
+      <button type="button" class="btn-cobrar" id="btnIniciarSesion" onclick="iniciarSesionSupabase()">Entrar</button>
+    </div>
+  </div>
 
   <!-- ═══ NAVBAR SUPERIOR (Título izquierda, Menú derecha) ═══ -->
   <header class="navbar">
@@ -414,6 +429,15 @@
           <div class="menu-opcion-info">
             <span class="menu-opcion-label">Configuración</span>
             <span class="menu-opcion-sub">Logo desde galería, datos y reinicio</span>
+          </div>
+          <span class="menu-chevron">›</span>
+        </button>
+
+        <button type="button" class="menu-opcion" id="btnCerrarSesion" onclick="cerrarSesionSupabase()">
+          <div class="menu-opcion-icon" style="background:#FDEDEC">🚪</div>
+          <div class="menu-opcion-info">
+            <span class="menu-opcion-label" style="color:#c0392b">Cerrar sesión</span>
+            <span class="menu-opcion-sub">Cambiar de usuario o dispositivo</span>
           </div>
           <span class="menu-chevron">›</span>
         </button>
