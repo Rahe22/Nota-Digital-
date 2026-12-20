@@ -739,6 +739,42 @@
         </div>
       </div>
 
+      <!-- GESTIÓN DE CUENTA Y CONTRASEÑAS -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="seccion-header">
+          <span class="seccion-icon">🔐</span>
+          <span class="seccion-title">CUENTA Y CONTRASEÑAS</span>
+        </div>
+        <div class="seccion-body" style="gap:10px">
+          <div style="background:#F4F6FA;padding:10px 12px;border-radius:9px;font-size:12px;color:#333">
+            <div><strong>Usuario activo:</strong> <span id="cfgUsuarioEmail">—</span></div>
+            <div><strong>Rol:</strong> <span id="cfgUsuarioRol">—</span></div>
+          </div>
+
+          <div class="campo-wrapper">
+            <label class="campo-label" for="cfgNuevaPassword">CAMBIAR MI CONTRASEÑA</label>
+            <input type="password" id="cfgNuevaPassword" class="campo-input" placeholder="Nueva contraseña (mínimo 6 caracteres)" />
+          </div>
+          <button type="button" class="btn-cobrar" style="background:#2B3A8F" onclick="cambiarMiPasswordSupabase()">
+            🔑 Actualizar mi contraseña
+          </button>
+
+          <hr style="border:none;border-top:1px solid #eee;margin:4px 0" />
+
+          <div class="campo-wrapper">
+            <label class="campo-label" for="cfgCorreoReset">RECUPERAR CLAVE DE UN EMPLEADO</label>
+            <input type="email" id="cfgCorreoReset" class="campo-input" placeholder="mostrador@tunegocio.com" />
+          </div>
+          <button type="button" class="btn-por-cobrar" onclick="enviarCorreoResetPassword()">
+            📧 Enviar enlace para cambiar clave
+          </button>
+
+          <button type="button" class="btn-card-action danger" style="padding:12px" onclick="cerrarSesionSupabase()">
+            🚪 Cerrar sesión en este equipo
+          </button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="seccion-header" style="background:#e74c3c">
           <span class="seccion-icon">⚠️</span>
