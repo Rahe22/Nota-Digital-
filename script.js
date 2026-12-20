@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════
    NOTA DE REMISIÓN — Lógica Completa + IndexedDB + Pistola Bluetooth
+   + Supabase (Login, Roles, Realtime) + WhatsApp Mejorado
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -94,7 +95,6 @@ const NotaDB = (() => {
     if (db) {
       await leerTodosIDB(db);
     }
-    // Migración automática transparente desde localStorage si hay datos previos
     const todasLasKeys = Object.values(KEYS);
     for (const k of todasLasKeys) {
       if (!cache.has(k)) {
@@ -129,7 +129,6 @@ const NotaDB = (() => {
   function set(key, valor) {
     cache.set(key, valor);
     escribirIDB(key, valor);
-    // Espejo ligero en localStorage solo si cabe (si excede 5 MB, IndexedDB ya lo respaldó)
     try {
       localStorage.setItem(key, JSON.stringify(valor));
     } catch (e) {}
@@ -458,10 +457,8 @@ function procesarCodigoRapido() {
   const q = raw.toLowerCase();
   const catalogo = leerStorage(KEYS.CATALOGO, []);
 
-  // 1. Buscar coincidencia exacta por código/clave
   let encontrado = catalogo.find(c => (c.codigo || '').trim().toLowerCase() === q);
 
-  // 2. Si no hay código exacto, buscar coincidencia exacta por nombre
   if (!encontrado) {
     encontrado = catalogo.find(c => (c.nombre || '').trim().toLowerCase() === q);
   }
@@ -1102,10 +1099,10 @@ function imprimirTicket58mm(nota) {
   ventana.document.close();
 }
 
-/* ─── COMPARTIR POR WHATSAPP ─── */
+/* ─── COMPARTIR POR WHATSAPP (DESGLOSE MEJORADO) ─── */
 function compartirPorWhatsApp(notaPersonalizada = null) {
   const nota = notaPersonalizada || construirObjetoNota(estado.cobrada, estado.esCotizacion);
-  if (!nota.productos.length) {
+  if (!nota.productos || !nota.productos.length) {
     mostrarToast('⚠️ Agrega productos antes de compartir');
     return;
   }
@@ -1117,16 +1114,23 @@ function compartirPorWhatsApp(notaPersonalizada = null) {
   const lineasProds = nota.productos.map(p => {
     const c = parseFloat(p.cantidad) || 0;
     const pu = parseFloat(p.precioUnitario) || 0;
-    return `• ${c} x ${p.nombre} = ${formatoMoneda(c * pu)}`;
+    const imp = c * pu;
+    const nombreLimpio = (p.nombre || 'Producto').trim();
+    return `• *${nombreLimpio}*\n   ${c} x ${formatoMoneda(pu)} = *${formatoMoneda(imp)}*`;
   }).join('\n');
 
-  let texto = `*${cfg.nombre || (esCot ? 'COTIZACIÓN' : 'NOTA DE REMISIÓN')}*\n`;
+  let texto = `━━━━━━━━━━━━━━━━\n`;
+  texto += `*${(cfg.nombre || (esCot ? 'COTIZACIÓN' : 'NOTA DE REMISIÓN')).toUpperCase()}*\n`;
   texto += esCot
-    ? `📄 *COTIZACIÓN COT-${formatoFolio(nota.numero)}*\n`
-    : `Folio: *#${formatoFolio(nota.numero)}*\n`;
-  texto += `Fecha: ${nota.cliente.fecha}\n`;
-  if (nota.cliente.nombre) texto += `Cliente: ${nota.cliente.nombre}\n`;
-  texto += `\n*Detalle:*\n${lineasProds}\n\n`;
+    ? `📄 *COTIZACIÓN: COT-${formatoFolio(nota.numero)}*\n`
+    : `🧾 *NOTA: #${formatoFolio(nota.numero)}*\n`;
+  texto += `📅 Fecha: ${nota.cliente?.fecha || hoyISO()}\n`;
+  if (nota.cliente?.nombre) texto += `👤 Cliente: ${nota.cliente.nombre}\n`;
+  texto += `━━━━━━━━━━━━━━━━\n`;
+  texto += `*DESGLOSE DE COMPRA:*\n\n`;
+  texto += `${lineasProds}\n\n`;
+  texto += `━━━━━━━━━━━━━━━━\n`;
+
   if (nota.ivaActivo) {
     texto += `Subtotal: ${formatoMoneda(subtotal)}\n`;
     texto += `I.V.A. (16%): ${formatoMoneda(iva)}\n`;
@@ -1134,20 +1138,21 @@ function compartirPorWhatsApp(notaPersonalizada = null) {
   texto += `*TOTAL: ${formatoMoneda(total)}*\n`;
 
   if (!esCot) {
-    texto += `Método de pago: ${nombreMetodoPago(nota.metodoPago)}\n`;
+    texto += `💳 Pago: ${nombreMetodoPago(nota.metodoPago)}\n`;
     if (anticipo > 0) {
-      texto += `Abonado: ${formatoMoneda(anticipo)}\n`;
-      texto += `*Saldo pendiente: ${formatoMoneda(saldo)}*\n`;
+      texto += `💵 Abonado: ${formatoMoneda(anticipo)}\n`;
+      texto += `*⚠️ Saldo pendiente: ${formatoMoneda(saldo)}*\n`;
     }
-    texto += `Estado: ${nota.cancelada ? '❌ CANCELADA' : (nota.cobrada ? '✅ COBRADA' : '🕒 POR COBRAR')}\n`;
+    const estadoTxt = nota.cancelada ? '❌ CANCELADA' : (nota.cobrada ? '✅ COBRADA' : '🕒 POR COBRAR');
+    texto += `Estado: ${estadoTxt}\n`;
   } else {
     texto += `_Precios sujetos a disponibilidad._\n`;
   }
 
-  if (nota.observaciones) texto += `\nObs: ${nota.observaciones}\n`;
+  if (nota.observaciones) texto += `\n📝 Obs: ${nota.observaciones}\n`;
   if (cfg.mensaje) texto += `\n_${cfg.mensaje}_`;
 
-  const telLimpio = (nota.cliente.telefono || '').replace(/\D/g, '');
+  const telLimpio = (nota.cliente?.telefono || '').replace(/\D/g, '');
   const prefijo = telLimpio.length === 10 ? `52${telLimpio}` : telLimpio;
   const url = `https://wa.me/${prefijo}?text=${encodeURIComponent(texto)}`;
   window.open(url, '_blank');
@@ -1168,7 +1173,6 @@ function inicializarEventos() {
     guardarBorrador();
   });
 
-  // Eventos de pistola lectora Bluetooth (HID) y botón rápido
   const inputCod = document.getElementById('inputCodigoRapido');
   const btnCod = document.getElementById('btnAgregarPorCodigo');
   if (inputCod) {
@@ -2196,7 +2200,6 @@ function compartirCorteWhatsApp() {
   window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank');
 }
 
-/* ─── PESTAÑA 1: CORTE DE CAJA DIARIO ─── */
 function renderTabCorteCaja() {
   const corte = calcularDatosCorte(estado.fechaCorte || hoyISO());
   const esHoy = corte.fechaCorte === hoyISO();
@@ -2255,7 +2258,6 @@ function renderTabCorteCaja() {
   `;
 }
 
-/* ─── PESTAÑA 2: FINANZAS Y TOP PRODUCTOS ─── */
 function renderTabFinanzas() {
   const historial = leerStorage(KEYS.NOTAS, []).filter(n => !n.cancelada);
   const gastos = leerStorage(KEYS.GASTOS, []);
@@ -2355,7 +2357,6 @@ function renderTabFinanzas() {
   `;
 }
 
-/* ─── PESTAÑA 3: EXPORTAR A EXCEL / CSV ─── */
 function escaparCSV(valor) {
   const s = String(valor ?? '').replace(/"/g, '""');
   return `"${s}"`;
@@ -2485,7 +2486,6 @@ function renderTabExcel() {
   `;
 }
 
-/* ─── PESTAÑA 4: RESPALDO Y RESTAURACIÓN (.JSON) ─── */
 function descargarRespaldoJSON() {
   const paquete = {
     app: 'NotaDeRemisionPWA',
@@ -2690,3 +2690,153 @@ async function confirmarReinicioTotal() {
   await NotaDB.clearAll();
   location.reload();
 }
+
+/* ═══════════════════════════════════════════════════════
+   CONEXIÓN SUPABASE (LOGIN, ROLES Y SINCRONIZACIÓN REALTIME)
+   ═══════════════════════════════════════════════════════ */
+const SUPABASE_URL = 'https://oddxdctmyijzzrwlfqey.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_p7mkkl0cG6ocVbiTHVMxfQ_PXfGMvXg';
+
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
+
+let usuarioActual = null;
+let rolActual = 'empleado';
+
+async function iniciarSesionSupabase() {
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginError');
+  const btn = document.getElementById('btnIniciarSesion');
+
+  errEl.style.display = 'none';
+  if (!email || !password) {
+    errEl.textContent = 'Ingresa tu correo y contraseña.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Entrando...';
+
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+
+  btn.disabled = false;
+  btn.textContent = 'Entrar';
+
+  if (error) {
+    errEl.textContent = 'Correo o contraseña incorrectos.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  await activarSesion(data.user);
+}
+
+async function cerrarSesionSupabase() {
+  if (!supabaseClient) return;
+  await supabaseClient.auth.signOut();
+  location.reload();
+}
+
+async function activarSesion(user) {
+  usuarioActual = user;
+  const loginScreen = document.getElementById('loginScreen');
+  if (loginScreen) loginScreen.style.display = 'none';
+
+  try {
+    const { data: perfil } = await supabaseClient
+      .from('perfiles')
+      .select('rol, nombre')
+      .eq('id', user.id)
+      .single();
+
+    if (perfil && perfil.rol) {
+      rolActual = perfil.rol;
+    } else if (user.id === 'c52a986b-fbb8-4ac2-9bd2-85a9d9d07f54') {
+      rolActual = 'admin';
+    }
+  } catch (e) {
+    if (user.id === 'c52a986b-fbb8-4ac2-9bd2-85a9d9d07f54') rolActual = 'admin';
+  }
+
+  aplicarPermisosRol();
+  await sincronizarDesdeNube();
+  suscribirTiempoReal();
+  mostrarToast(`✅ Conectado como ${rolActual.toUpperCase()}`);
+}
+
+function aplicarPermisosRol() {
+  const esAdmin = rolActual === 'admin';
+  const botonesAdmin = ['gastos', 'reportes', 'config'];
+  document.querySelectorAll('.menu-opcion').forEach(btn => {
+    const onclickTxt = btn.getAttribute('onclick') || '';
+    if (botonesAdmin.some(v => onclickTxt.includes(`'${v}'`))) {
+      btn.style.display = esAdmin ? 'flex' : 'none';
+    }
+  });
+}
+
+async function sincronizarDesdeNube() {
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient.from('negocio_kv').select('key, valor');
+  if (error || !data) return;
+
+  data.forEach(row => {
+    if (row.key && row.valor !== undefined) {
+      NotaDB.set(row.key, row.valor);
+    }
+  });
+
+  aplicarConfigVisual();
+  actualizarBadgesPendientes();
+}
+
+async function subirClaveANube(key, valor) {
+  if (!supabaseClient || !usuarioActual) return;
+  try {
+    await supabaseClient.from('negocio_kv').upsert({
+      key,
+      valor,
+      actualizado_por: usuarioActual.email || '',
+      actualizado_en: new Date().toISOString()
+    });
+  } catch (e) {}
+}
+
+const _guardarStorageOriginal = guardarStorage;
+guardarStorage = function(key, valor) {
+  _guardarStorageOriginal(key, valor);
+  if (key !== KEYS.BORRADOR) {
+    subirClaveANube(key, valor);
+  }
+};
+
+function suscribirTiempoReal() {
+  if (!supabaseClient) return;
+  supabaseClient
+    .channel('cambios_negocio')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'negocio_kv' }, payload => {
+      if (payload.new && payload.new.key) {
+        _guardarStorageOriginal(payload.new.key, payload.new.valor);
+        aplicarConfigVisual();
+        actualizarBadgesPendientes();
+        if (document.getElementById('vistaHistorial').style.display === 'flex') renderHistorialLista();
+        if (document.getElementById('vistaInventario').style.display === 'flex') renderInventarioLista();
+        if (document.getElementById('vistaGastos').style.display === 'flex') renderGastosVista();
+      }
+    })
+    .subscribe();
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!supabaseClient) return;
+  const { data } = await supabaseClient.auth.getSession();
+  if (data && data.session && data.session.user) {
+    await activarSesion(data.session.user);
+  } else {
+    const loginScreen = document.getElementById('loginScreen');
+    if (loginScreen) loginScreen.style.display = 'flex';
+  }
+});
