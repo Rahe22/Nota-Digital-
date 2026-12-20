@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════
    NOTA DE REMISIÓN — Lógica Completa + IndexedDB + Pistola Bluetooth
    + Supabase (Login, Roles, Realtime) + WhatsApp Mejorado
+   + Venta Rápida (POS) + Gestión de Cuenta y Contraseñas
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -2840,3 +2841,347 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (loginScreen) loginScreen.style.display = 'flex';
   }
 });
+
+/* ═══════════════════════════════════════════════════════
+   GESTIÓN DE CUENTA Y CONTRASEÑAS (CONFIGURACIÓN)
+   ═══════════════════════════════════════════════════════ */
+const _cargarConfigOriginal = cargarConfigEnFormulario;
+cargarConfigEnFormulario = function() {
+  _cargarConfigOriginal();
+  const emailEl = document.getElementById('cfgUsuarioEmail');
+  const rolEl = document.getElementById('cfgUsuarioRol');
+  if (emailEl) emailEl.textContent = usuarioActual?.email || 'No conectado';
+  if (rolEl) rolEl.textContent = (rolActual || 'empleado').toUpperCase();
+  const passEl = document.getElementById('cfgNuevaPassword');
+  if (passEl) passEl.value = '';
+  const resetEl = document.getElementById('cfgCorreoReset');
+  if (resetEl) resetEl.value = '';
+};
+
+async function cambiarMiPasswordSupabase() {
+  if (!supabaseClient || !usuarioActual) {
+    mostrarToast('⚠️ Inicia sesión primero');
+    return;
+  }
+  const passEl = document.getElementById('cfgNuevaPassword');
+  const nueva = (passEl?.value || '').trim();
+  if (nueva.length < 6) {
+    mostrarToast('⚠️ La contraseña debe tener al menos 6 caracteres');
+    return;
+  }
+  const { error } = await supabaseClient.auth.updateUser({ password: nueva });
+  if (error) {
+    mostrarToast('⚠️ Error al actualizar: ' + error.message);
+    return;
+  }
+  passEl.value = '';
+  mostrarToast('✅ Contraseña actualizada correctamente');
+}
+
+async function enviarCorreoResetPassword() {
+  if (!supabaseClient) {
+    mostrarToast('⚠️ No hay conexión con Supabase');
+    return;
+  }
+  const emailEl = document.getElementById('cfgCorreoReset');
+  const email = (emailEl?.value || '').trim();
+  if (!email) {
+    mostrarToast('⚠️ Escribe el correo del usuario');
+    return;
+  }
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
+  if (error) {
+    mostrarToast('⚠️ Error al enviar: ' + error.message);
+    return;
+  }
+  emailEl.value = '';
+  mostrarToast(`📧 Enlace de recuperación enviado a ${email}`);
+}
+
+/* ═══════════════════════════════════════════════════════
+   MODO VENTA RÁPIDA (POS) — CONECTADO A TU INDEX.HTML
+   ═══════════════════════════════════════════════════════ */
+let vrCarrito = [];
+let vrMetodoPago = 'efectivo';
+
+function abrirVentaRapida() {
+  if (typeof cerrarMenu === 'function') cerrarMenu();
+  const vista = document.getElementById('vistaVentaRapida');
+  if (!vista) return;
+
+  const folioBadge = document.getElementById('vrFolioBadge');
+  if (folioBadge) folioBadge.textContent = 'No. ' + formatoFolio(siguienteFolioDisponible());
+
+  const buscar = document.getElementById('vrBuscarInput');
+  if (buscar) {
+    buscar.value = '';
+    buscar.oninput = vrRenderGridProductos;
+  }
+
+  const codInput = document.getElementById('vrCodigoInput');
+  if (codInput) {
+    codInput.value = '';
+    codInput.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        vrAgregarPorCodigo();
+      }
+    };
+  }
+
+  const btnCod = document.getElementById('btnVrAgregarCodigo');
+  if (btnCod) btnCod.onclick = vrAgregarPorCodigo;
+
+  const descInput = document.getElementById('vrDescuentoInput');
+  if (descInput) descInput.oninput = vrRenderCarrito;
+
+  const pagoConInput = document.getElementById('vrPagoConInput');
+  if (pagoConInput) pagoConInput.oninput = vrActualizarCambio;
+
+  vrSetMetodoPago(vrMetodoPago);
+  vrRenderGridProductos();
+  vrRenderCarrito();
+  vista.style.display = 'flex';
+}
+
+function cerrarVentaRapida() {
+  const vista = document.getElementById('vistaVentaRapida');
+  if (vista) vista.style.display = 'none';
+}
+
+function vrRenderGridProductos() {
+  const cont = document.getElementById('vrGridProductos');
+  if (!cont) return;
+  const q = (document.getElementById('vrBuscarInput')?.value || '').trim().toLowerCase();
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  const filtrados = q
+    ? catalogo.filter(c =>
+        (c.nombre || '').toLowerCase().includes(q) ||
+        (c.codigo || '').toLowerCase().includes(q)
+      )
+    : catalogo;
+
+  if (!filtrados.length) {
+    cont.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No hay productos que coincidan.</div>`;
+    return;
+  }
+
+  cont.innerHTML = filtrados.map(c => `
+    <button type="button" class="pos-prod-btn" onclick="vrAgregarProducto('${c.id}')">
+      <div class="pos-prod-nombre">${escaparHTML(c.nombre)}</div>
+      <div class="pos-prod-meta">
+        <span class="pos-prod-precio">${formatoMoneda(c.precioUnitario)}</span>
+        <span class="pos-prod-stock">Stock: ${c.stock ?? 0}</span>
+      </div>
+    </button>
+  `).join('');
+}
+
+function vrAgregarPorCodigo() {
+  const input = document.getElementById('vrCodigoInput');
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) return;
+  const q = raw.toLowerCase();
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  const prod = catalogo.find(c => (c.codigo || '').trim().toLowerCase() === q) ||
+               catalogo.find(c => (c.nombre || '').trim().toLowerCase() === q);
+
+  if (prod) {
+    vrAgregarProducto(prod.id);
+    mostrarToast(`🔫 +1 ${prod.nombre}`);
+  } else {
+    mostrarToast(`⚠️ Clave "${raw}" no registrada en el inventario`);
+  }
+  input.value = '';
+  input.focus();
+}
+
+function vrAgregarProducto(id) {
+  const catalogo = leerStorage(KEYS.CATALOGO, []);
+  const prod = catalogo.find(c => c.id === id);
+  if (!prod) return;
+
+  const existente = vrCarrito.find(p => p.id === id);
+  if (existente) {
+    existente.cantidad += 1;
+  } else {
+    vrCarrito.push({
+      id: prod.id,
+      codigo: prod.codigo || '',
+      nombre: prod.nombre,
+      precioUnitario: parseFloat(prod.precioUnitario) || 0,
+      cantidad: 1,
+    });
+  }
+  vrRenderCarrito();
+}
+
+function vrCambiarCantidad(idx, delta) {
+  if (!vrCarrito[idx]) return;
+  vrCarrito[idx].cantidad += delta;
+  if (vrCarrito[idx].cantidad <= 0) vrCarrito.splice(idx, 1);
+  vrRenderCarrito();
+}
+
+function vrLimpiarCarrito() {
+  vrCarrito = [];
+  const descEl = document.getElementById('vrDescuentoInput');
+  if (descEl) descEl.value = '';
+  const pagoEl = document.getElementById('vrPagoConInput');
+  if (pagoEl) pagoEl.value = '';
+  vrRenderCarrito();
+}
+
+function vrObtenerTotales() {
+  const subtotal = vrCarrito.reduce((s, p) => s + (p.cantidad * p.precioUnitario), 0);
+  const descuento = Math.max(0, parseFloat(document.getElementById('vrDescuentoInput')?.value) || 0);
+  const total = Math.max(0, subtotal - descuento);
+  return { subtotal, descuento, total };
+}
+
+function vrRenderCarrito() {
+  const lista = document.getElementById('vrCarritoLista');
+  const subEl = document.getElementById('vrSubtotal');
+  const totEl = document.getElementById('vrTotal');
+  if (!lista) return;
+
+  const { subtotal, total } = vrObtenerTotales();
+  if (subEl) subEl.textContent = formatoMoneda(subtotal);
+  if (totEl) totEl.textContent = formatoMoneda(total);
+
+  if (!vrCarrito.length) {
+    lista.innerHTML = `<div class="vr-carrito-vacio">Toca un producto o escanea un código para agregarlo aquí.</div>`;
+    vrActualizarCambio();
+    return;
+  }
+
+  lista.innerHTML = vrCarrito.map((p, i) => `
+    <div class="pos-item-row">
+      <div style="flex:1">
+        <strong>${escaparHTML(p.nombre)}</strong><br/>
+        <span style="color:#666">${formatoMoneda(p.precioUnitario)} c/u</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button type="button" class="pos-qty-btn" onclick="vrCambiarCantidad(${i}, -1)">-</button>
+        <strong>${p.cantidad}</strong>
+        <button type="button" class="pos-qty-btn" onclick="vrCambiarCantidad(${i}, 1)">+</button>
+      </div>
+      <strong style="min-width:60px;text-align:right">${formatoMoneda(p.cantidad * p.precioUnitario)}</strong>
+    </div>
+  `).join('');
+
+  vrActualizarCambio();
+}
+
+function vrSetMetodoPago(m) {
+  vrMetodoPago = m;
+  const bEf = document.getElementById('vrBtnEfectivo');
+  const bTr = document.getElementById('vrBtnTransferencia');
+  const bTa = document.getElementById('vrBtnTarjeta');
+  if (bEf) bEf.classList.toggle('active', m === 'efectivo');
+  if (bTr) bTr.classList.toggle('active', m === 'transferencia');
+  if (bTa) bTa.classList.toggle('active', m === 'tarjeta');
+
+  const cambioBox = document.getElementById('vrCambioBox');
+  if (cambioBox) cambioBox.style.display = m === 'efectivo' ? 'block' : 'none';
+}
+
+function vrSetPagoCon(monto) {
+  const input = document.getElementById('vrPagoConInput');
+  if (input) {
+    input.value = monto;
+    vrActualizarCambio();
+  }
+}
+
+function vrSetPagoExacto() {
+  const { total } = vrObtenerTotales();
+  vrSetPagoCon(total.toFixed(2));
+}
+
+function vrActualizarCambio() {
+  const resEl = document.getElementById('vrCambioResultado');
+  if (!resEl) return;
+  const { total } = vrObtenerTotales();
+  const pagoCon = parseFloat(document.getElementById('vrPagoConInput')?.value) || 0;
+  if (pagoCon <= 0) {
+    resEl.textContent = 'CAMBIO: $0.00';
+    resEl.style.color = '#2B3A8F';
+    return;
+  }
+  const cambio = pagoCon - total;
+  if (cambio >= 0) {
+    resEl.textContent = `CAMBIO: ${formatoMoneda(cambio)}`;
+    resEl.style.color = '#27ae60';
+  } else {
+    resEl.textContent = `FALTAN: ${formatoMoneda(Math.abs(cambio))}`;
+    resEl.style.color = '#e74c3c';
+  }
+}
+
+function vrCobrarEImprimir() {
+  if (!vrCarrito.length) {
+    mostrarToast('⚠️ Agrega al menos un producto');
+    return;
+  }
+  const { total, descuento } = vrObtenerTotales();
+  const nota = {
+    id: generarId(),
+    numero: siguienteFolioDisponible(),
+    esCotizacion: false,
+    cliente: {
+      nombre: 'Público en general',
+      telefono: '',
+      vendedor: usuarioActual?.email || '',
+      direccion: '',
+      email: '',
+      fecha: hoyISO(),
+    },
+    productos: vrCarrito.map(p => ({ ...p })),
+    ivaActivo: false,
+    datosFactura: { rfc: '', cp: '', regimen: '' },
+    facturada: false,
+    metodoPago: vrMetodoPago,
+    anticipo: total.toFixed(2),
+    abonos: [{ fecha: hoyISO(), monto: total, metodo: vrMetodoPago }],
+    observaciones: descuento > 0 ? `Venta rápida (Descuento: ${formatoMoneda(descuento)})` : 'Venta rápida',
+    cobrada: true,
+    cancelada: false,
+    fechaCobro: hoyISO(),
+    stockDescontado: true,
+    actualizadoEn: new Date().toISOString(),
+  };
+
+  descontarInventarioPorNota(nota.productos);
+  const historial = leerStorage(KEYS.NOTAS, []);
+  historial.unshift(nota);
+  guardarStorage(KEYS.NOTAS, historial);
+  actualizarBadgesPendientes();
+
+  mostrarToast(`✅ Venta rápida #${formatoFolio(nota.numero)} cobrada`);
+  imprimirTicket58mm(nota);
+  vrLimpiarCarrito();
+  const folioBadge = document.getElementById('vrFolioBadge');
+  if (folioBadge) folioBadge.textContent = 'No. ' + formatoFolio(siguienteFolioDisponible());
+  vrRenderGridProductos();
+}
+
+function vrPasarANotaCompleta() {
+  if (!vrCarrito.length) {
+    cerrarVentaRapida();
+    return;
+  }
+  if (estado.cobrada || estado.cancelada) {
+    accionNuevaNota(true);
+  }
+  estado.productos = vrCarrito.map(p => ({ ...p }));
+  estado.metodoPago = vrMetodoPago;
+  actualizarUIEstadoNota();
+  renderProductos();
+  recalcularTotales();
+  guardarBorrador();
+  vrLimpiarCarrito();
+  cerrarVentaRapida();
+  mostrarToast('↗ Productos pasados a la nota completa');
+}
