@@ -1972,3 +1972,143 @@ html, body {
   font-size: 11px;
   color: #666;
 }
+
+/* =============================================
+   MODO VENTA RÁPIDA (POS)
+============================================= */
+.btn-vr-navbar {
+  background: #27ae60;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.btn-vr-navbar:active {
+  background: #219150;
+}
+
+#vrGridProductos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pos-prod-btn {
+  background: #fff;
+  border: 1.5px solid #e0e3ec;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: inherit;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  transition: border-color 0.15s, transform 0.1s;
+}
+
+.pos-prod-btn:active {
+  border-color: #2B3A8F;
+  background: #EEF0FF;
+  transform: scale(0.98);
+}
+
+.pos-prod-nombre {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a1a2e;
+  line-height: 1.25;
+}
+
+.pos-prod-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.pos-prod-precio {
+  font-size: 14px;
+  font-weight: 800;
+  color: #2B3A8F;
+}
+
+.pos-prod-stock {
+  font-size: 10px;
+  font-weight: 600;
+  color: #666;
+  background: #F4F6FA;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.pos-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #eef0f6;
+  font-size: 13px;
+}
+
+.pos-qty-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid #d5d9e6;
+  background: #F4F6FA;
+  color: #2B3A8F;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pos-qty-btn:active {
+  background: #EEF0FF;
+}
+
+.vr-carrito-vacio {
+  text-align: center;
+  padding: 20px 12px;
+  font-size: 12px;
+  color: #888;
+}
+
+#vrCambioResultado {
+  font-size: 16px;
+  font-weight: 800;
+  text-align: center;
+  padding: 8px;
+  background: #F4F6FA;
+  border-radius: 8px;
+  margin-top: 6px;
+}
+
+.vr-rapido-btn {
+  background: #EEF0FF;
+  color: #2B3A8F;
+  border: 1px solid #cfd5ff;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.vr-rapido-btn:active {
+  background: #2B3A8F;
+  color: #fff;
+}
