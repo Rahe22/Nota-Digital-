@@ -2705,6 +2705,25 @@ const supabaseClient = window.supabase
 let usuarioActual = null;
 let rolActual = 'empleado';
 
+function refrescarFolioSiNotaVacia() {
+  const estaVacia =
+    !estado.cobrada &&
+    !estado.cancelada &&
+    !estado.esCotizacion &&
+    estado.productos.length === 1 &&
+    !estado.productos[0].nombre.trim() &&
+    !(parseFloat(estado.productos[0].precioUnitario) > 0);
+
+  if (estaVacia) {
+    estado.numero = siguienteFolioDisponible();
+    actualizarUIEstadoNota();
+    guardarBorrador();
+  }
+
+  const vrBadge = document.getElementById('vrFolioBadge');
+  if (vrBadge) vrBadge.textContent = 'No. ' + formatoFolio(siguienteFolioDisponible());
+}
+
 async function iniciarSesionSupabase() {
   const email = document.getElementById('loginEmail').value.trim();
   const password = document.getElementById('loginPassword').value;
@@ -2792,6 +2811,7 @@ async function sincronizarDesdeNube() {
 
   aplicarConfigVisual();
   actualizarBadgesPendientes();
+  refrescarFolioSiNotaVacia();
 }
 
 async function subirClaveANube(key, valor) {
@@ -2823,6 +2843,7 @@ function suscribirTiempoReal() {
         _guardarStorageOriginal(payload.new.key, payload.new.valor);
         aplicarConfigVisual();
         actualizarBadgesPendientes();
+        refrescarFolioSiNotaVacia();
         if (document.getElementById('vistaHistorial').style.display === 'flex') renderHistorialLista();
         if (document.getElementById('vistaInventario').style.display === 'flex') renderInventarioLista();
         if (document.getElementById('vistaGastos').style.display === 'flex') renderGastosVista();
