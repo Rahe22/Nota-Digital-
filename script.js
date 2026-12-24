@@ -2,7 +2,7 @@
    NOTA DE REMISIÓN — Lógica Completa + IndexedDB + Pistola Bluetooth
    + Supabase (Login, Roles, Realtime) + WhatsApp Mejorado
    + Venta Rápida (POS) + Gestión de Cuenta y Contraseñas
-   + Ticket PNG 58mm (384px) para iPhone + POS-PrinterV1.0
+   + Ticket PNG 58mm (384px) con Visor Modal para iPhone + Express Thermal Print
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -1006,7 +1006,7 @@ function cancelarNotaConDevolucion(notaId) {
   mostrarToast(`❌ Nota #${formatoFolio(nota.numero)} cancelada y stock devuelto`);
 }
 
-/* ─── IMPRESIÓN DE TICKET 58MM (IMAGEN PNG 384PX PARA iPHONE + POS-PRINTERV1.0) ─── */
+/* ─── IMPRESIÓN DE TICKET 58MM (IMAGEN PNG 384PX PARA iPHONE + EXPRESS THERMAL PRINT) ─── */
 function generarCanvasTicket58mm(nota) {
   const cfg = leerStorage(KEYS.CONFIG, { nombre: 'MI NEGOCIO', mensaje: 'Gracias por su compra.', logoUrl: '' });
   const { subtotal, iva, total, anticipo, saldo } = obtenerTotalesNota(nota);
@@ -1204,41 +1204,96 @@ function generarCanvasTicket58mm(nota) {
   return finalCanvas;
 }
 
-function imprimirTicket58mm(nota) {
-  const canvas = generarCanvasTicket58mm(nota);
-  const nombreArchivo = `${nota.esCotizacion ? 'Cotizacion_COT-' : 'Ticket_'}${formatoFolio(nota.numero)}.png`;
+/* ─── VISOR MODAL + COMPARTIR IMAGEN PURA PARA iPHONE (EXPRESS THERMAL PRINT) ─── */
+function abrirVisorTicket58mm(blob, nombreArchivo, nota) {
+  let modal = document.getElementById('modalVisorTicket58mm');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'modalVisorTicket58mm';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    modal.innerHTML = `
+      <div style="background:#fff;border-radius:14px;width:100%;max-width:360px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,0.35);">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#2B3A8F;color:#fff;font-weight:700;font-size:14px;">
+          <span id="visorTicketTitulo">Ticket 58mm</span>
+          <button type="button" id="btnCerrarVisorTicket" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;line-height:1;">✕</button>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:14px;background:#f4f6fa;display:flex;justify-content:center;">
+          <img id="visorTicketImg" alt="Ticket 58mm" style="width:100%;max-width:300px;height:auto;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.12);background:#fff;" />
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;border-top:1px solid #e0e3ec;background:#fff;">
+          <button type="button" id="btnCompartirVisorTicket" style="width:100%;padding:12px;border:none;border-radius:10px;background:#2B3A8F;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">
+            📤 Compartir / Express Thermal Print
+          </button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="btnDescargarVisorTicket" style="flex:1;padding:10px;border:1px solid #2B3A8F;border-radius:10px;background:#fff;color:#2B3A8F;font-weight:700;font-size:13px;cursor:pointer;">
+              💾 Guardar PNG
+            </button>
+            <button type="button" id="btnListoVisorTicket" style="flex:1;padding:10px;border:1px solid #ccc;border-radius:10px;background:#f4f6fa;color:#333;font-weight:700;font-size:13px;cursor:pointer;">
+              Listo
+            </button>
+          </div>
+          <div style="font-size:11px;color:#666;text-align:center;">
+            Tip: También puedes mantener presionada la imagen → Guardar en Fotos.
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
 
-  canvas.toBlob(async (blob) => {
-    if (!blob) {
-      mostrarToast('⚠️ No se pudo generar la imagen del ticket');
-      return;
-    }
+  const imgEl = document.getElementById('visorTicketImg');
+  const tituloEl = document.getElementById('visorTicketTitulo');
+  const url = URL.createObjectURL(blob);
+  const file = new File([blob], nombreArchivo, { type: 'image/png' });
 
-    const file = new File([blob], nombreArchivo, { type: 'image/png' });
+  tituloEl.textContent = `${nota.esCotizacion ? 'Cotización COT-' : 'Ticket #'}${formatoFolio(nota.numero)}`;
+  imgEl.src = url;
+  modal.style.display = 'flex';
 
-    // En iPhone (Safari / PWA): abre el menú compartir nativo para enviar directo a POS-PrinterV1.0 o WhatsApp
+  const cerrarModal = () => {
+    modal.style.display = 'none';
+    URL.revokeObjectURL(url);
+  };
+
+  document.getElementById('btnCerrarVisorTicket').onclick = cerrarModal;
+  document.getElementById('btnListoVisorTicket').onclick = cerrarModal;
+
+  document.getElementById('btnCompartirVisorTicket').onclick = async () => {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({
-          files: [file],
-          title: nombreArchivo,
-        });
-        return;
+        // IMPORTANTE: solo enviar files (sin title ni text) para que iOS muestre Express Thermal Print
+        await navigator.share({ files: [file] });
       } catch (err) {
-        if (err && err.name === 'AbortError') return;
+        if (err && err.name !== 'AbortError') {
+          mostrarToast('⚠️ No se pudo abrir el menú compartir');
+        }
       }
+    } else {
+      mostrarToast('ℹ️ Tu navegador no soporta compartir archivos, usa Guardar PNG');
     }
+  };
 
-    // Respaldo en computadora: descarga la imagen PNG
-    const url = URL.createObjectURL(blob);
+  document.getElementById('btnDescargarVisorTicket').onclick = () => {
     const a = document.createElement('a');
     a.href = url;
     a.download = nombreArchivo;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    mostrarToast('🖼️ Ticket descargado en imagen PNG');
+    mostrarToast('🖼️ Ticket descargado en PNG');
+  };
+}
+
+function imprimirTicket58mm(nota) {
+  const canvas = generarCanvasTicket58mm(nota);
+  const nombreArchivo = `${nota.esCotizacion ? 'Cotizacion_COT-' : 'Ticket_'}${formatoFolio(nota.numero)}.png`;
+
+  canvas.toBlob((blob) => {
+    if (!blob) {
+      mostrarToast('⚠️ No se pudo generar la imagen del ticket');
+      return;
+    }
+    abrirVisorTicket58mm(blob, nombreArchivo, nota);
   }, 'image/png');
 }
 
