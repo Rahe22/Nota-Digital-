@@ -2,6 +2,7 @@
    NOTA DE REMISIÓN — Lógica Completa + IndexedDB + Pistola Bluetooth
    + Supabase (Login, Roles, Realtime) + WhatsApp Mejorado
    + Venta Rápida (POS) + Gestión de Cuenta y Contraseñas
+   + Ticket PNG 58mm (384px) para iPhone + POS-PrinterV1.0
    ═══════════════════════════════════════════════════════ */
 
 const KEYS = {
@@ -1005,99 +1006,240 @@ function cancelarNotaConDevolucion(notaId) {
   mostrarToast(`❌ Nota #${formatoFolio(nota.numero)} cancelada y stock devuelto`);
 }
 
-/* ─── IMPRESIÓN DE TICKET 58MM ─── */
-function imprimirTicket58mm(nota) {
+/* ─── IMPRESIÓN DE TICKET 58MM (IMAGEN PNG 384PX PARA iPHONE + POS-PRINTERV1.0) ─── */
+function generarCanvasTicket58mm(nota) {
   const cfg = leerStorage(KEYS.CONFIG, { nombre: 'MI NEGOCIO', mensaje: 'Gracias por su compra.', logoUrl: '' });
   const { subtotal, iva, total, anticipo, saldo } = obtenerTotalesNota(nota);
   const esCot = !!nota.esCotizacion;
 
-  const filasHTML = (nota.productos || []).map(p => {
-    const c = parseFloat(p.cantidad) || 0;
-    const pu = parseFloat(p.precioUnitario) || 0;
-    return `
-      <tr>
-        <td style="padding:2px 0;font-size:11px" colspan="3"><strong>${escaparHTML(p.nombre)}</strong></td>
-      </tr>
-      <tr>
-        <td style="padding-bottom:4px;font-size:10px">${c} x ${formatoMoneda(pu)}</td>
-        <td></td>
-        <td style="padding-bottom:4px;font-size:11px;text-align:right">${formatoMoneda(c * pu)}</td>
-      </tr>
-    `;
-  }).join('');
+  const ancho = 384; // Ancho estándar 58mm (203 DPI)
+  const pad = 16;
+  const anchoUtil = ancho - pad * 2;
 
-  const abonosHTML = (!esCot && nota.abonos && nota.abonos.length)
-    ? `<div style="border-top:1px dashed #000;margin-top:4px;padding-top:4px;font-size:10px">
-        <strong>Historial de abonos:</strong><br/>
-        ${nota.abonos.map(a => `• ${a.fecha}: ${formatoMoneda(a.monto)}`).join('<br/>')}
-       </div>`
-    : '';
-
-  const ventana = window.open('', '_blank', 'width=320,height=600');
-  if (!ventana) {
-    window.print();
-    return;
+  function envolverTexto(ctx, texto, maxW) {
+    const palabras = String(texto || '').split(' ');
+    const lineas = [];
+    let actual = '';
+    palabras.forEach(p => {
+      const prueba = actual ? actual + ' ' + p : p;
+      if (ctx.measureText(prueba).width <= maxW) {
+        actual = prueba;
+      } else {
+        if (actual) lineas.push(actual);
+        actual = p;
+      }
+    });
+    if (actual) lineas.push(actual);
+    return lineas.length ? lineas : [''];
   }
 
-  ventana.document.write(`
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8" />
-      <title>${esCot ? 'Cotización COT-' : 'Ticket #'}${formatoFolio(nota.numero)}</title>
-      <style>
-        @page { margin: 0; size: 58mm auto; }
-        body {
-          font-family: 'Courier New', monospace;
-          width: 54mm;
-          margin: 0 auto;
-          padding: 4mm 2mm;
-          color: #000;
-          font-size: 11px;
-        }
-        .center { text-align: center; }
-        .line { border-top: 1px dashed #000; margin: 5px 0; }
-        table { width: 100%; border-collapse: collapse; }
-      </style>
-    </head>
-    <body>
-      <div class="center">
-        ${cfg.logoUrl ? `<img src="${escaparHTML(cfg.logoUrl)}" style="max-width:34mm;max-height:16mm;margin-bottom:3px" /><br/>` : ''}
-        <strong style="font-size:13px">${escaparHTML(cfg.nombre || (esCot ? 'COTIZACIÓN' : 'NOTA DE REMISIÓN'))}</strong><br/>
-        <span>${esCot ? 'Cotización: COT-' : 'Folio: #'}${formatoFolio(nota.numero)}</span><br/>
-        <span>Fecha: ${escaparHTML(nota.cliente?.fecha || hoyISO())}</span>
-      </div>
-      <div class="line"></div>
-      <div>
-        <strong>Cliente:</strong> ${escaparHTML(nota.cliente?.nombre || 'Público en general')}<br/>
-        ${nota.cliente?.telefono ? `<strong>Tel:</strong> ${escaparHTML(nota.cliente.telefono)}<br/>` : ''}
-        ${nota.cliente?.vendedor ? `<strong>Atendió:</strong> ${escaparHTML(nota.cliente.vendedor)}<br/>` : ''}
-        ${!esCot ? `<strong>Pago:</strong> ${nombreMetodoPago(nota.metodoPago)}` : ''}
-      </div>
-      <div class="line"></div>
-      <table>${filasHTML}</table>
-      <div class="line"></div>
-      <table>
-        <tr><td>Subtotal:</td><td style="text-align:right">${formatoMoneda(subtotal)}</td></tr>
-        ${nota.ivaActivo ? `<tr><td>I.V.A. (16%):</td><td style="text-align:right">${formatoMoneda(iva)}</td></tr>` : ''}
-        <tr><td><strong>TOTAL:</strong></td><td style="text-align:right"><strong>${formatoMoneda(total)}</strong></td></tr>
-        ${(!esCot && anticipo > 0) ? `<tr><td>Abonado:</td><td style="text-align:right">${formatoMoneda(anticipo)}</td></tr>` : ''}
-        ${(!esCot && anticipo > 0) ? `<tr><td><strong>Saldo:</strong></td><td style="text-align:right"><strong>${formatoMoneda(saldo)}</strong></td></tr>` : ''}
-      </table>
-      ${abonosHTML}
-      ${nota.observaciones ? `<div class="line"></div><div style="font-size:10px">Obs: ${escaparHTML(nota.observaciones)}</div>` : ''}
-      <div class="line"></div>
-      <div class="center" style="font-size:10px;margin-top:6px">
-        ${escaparHTML(cfg.mensaje || 'Gracias por su compra.')}<br/>
-        <strong>${esCot ? '*** COTIZACIÓN INFORMATIVA ***' : (nota.cancelada ? '*** CANCELADA ***' : (nota.cobrada ? '*** PAGADO ***' : '*** POR COBRAR ***'))}</strong>
-      </div>
-      <script>
-        window.onload = function() { window.print(); setTimeout(() => window.close(), 400); };
-      </script>
-    </body>
-    </html>
-  `);
-  ventana.document.close();
+  // Calcular altura exacta antes de dibujar
+  const tempCanvas = document.createElement('canvas');
+  const tctx = tempCanvas.getContext('2d');
+  tctx.font = '14px "Courier New", monospace';
+
+  let alturaEstimada = 240;
+  (nota.productos || []).forEach(p => {
+    const lineasNombre = envolverTexto(tctx, p.nombre || 'Producto', anchoUtil);
+    alturaEstimada += (lineasNombre.length * 18) + 24;
+  });
+  if (!esCot && nota.abonos && nota.abonos.length > 1) {
+    alturaEstimada += 24 + (nota.abonos.length * 16);
+  }
+  if (nota.observaciones) {
+    alturaEstimada += 24 + envolverTexto(tctx, 'Obs: ' + nota.observaciones, anchoUtil).length * 16;
+  }
+  alturaEstimada += 100;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = ancho;
+  canvas.height = Math.max(360, alturaEstimada);
+  const ctx = canvas.getContext('2d');
+
+  // Fondo blanco puro para impresión térmica nítida
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000000';
+  ctx.textBaseline = 'top';
+
+  let y = 18;
+
+  const dibujarLineaPunteada = () => {
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad, y + 4);
+    ctx.lineTo(ancho - pad, y + 4);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+    y += 14;
+  };
+
+  const dibujarFilaPar = (izq, der, negrita = false, size = 14) => {
+    ctx.font = `${negrita ? 'bold ' : ''}${size}px "Courier New", monospace`;
+    ctx.textAlign = 'left';
+    ctx.fillText(izq, pad, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(der, ancho - pad, y);
+    y += size + 6;
+  };
+
+  // Encabezado
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 18px "Courier New", monospace';
+  envolverTexto(ctx, (cfg.nombre || (esCot ? 'COTIZACION' : 'NOTA DE REMISION')).toUpperCase(), anchoUtil).forEach(l => {
+    ctx.fillText(l, ancho / 2, y);
+    y += 22;
+  });
+
+  ctx.font = 'bold 14px "Courier New", monospace';
+  ctx.fillText(`${esCot ? 'COTIZACION: COT-' : 'FOLIO: #'}${formatoFolio(nota.numero)}`, ancho / 2, y);
+  y += 18;
+
+  ctx.font = '13px "Courier New", monospace';
+  ctx.fillText(`Fecha: ${nota.cliente?.fecha || hoyISO()}`, ancho / 2, y);
+  y += 18;
+
+  dibujarLineaPunteada();
+
+  // Datos del cliente
+  ctx.textAlign = 'left';
+  ctx.font = '13px "Courier New", monospace';
+  envolverTexto(ctx, `Cliente: ${nota.cliente?.nombre || 'Publico en general'}`, anchoUtil).forEach(l => {
+    ctx.fillText(l, pad, y);
+    y += 17;
+  });
+  if (nota.cliente?.telefono) {
+    ctx.fillText(`Tel: ${nota.cliente.telefono}`, pad, y);
+    y += 17;
+  }
+  if (nota.cliente?.vendedor) {
+    ctx.fillText(`Atendio: ${nota.cliente.vendedor}`, pad, y);
+    y += 17;
+  }
+  if (!esCot) {
+    ctx.fillText(`Pago: ${nombreMetodoPago(nota.metodoPago)}`, pad, y);
+    y += 17;
+  }
+
+  dibujarLineaPunteada();
+
+  // Productos
+  (nota.productos || []).forEach(p => {
+    const c = parseFloat(p.cantidad) || 0;
+    const pu = parseFloat(p.precioUnitario) || 0;
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 14px "Courier New", monospace';
+    envolverTexto(ctx, p.nombre || 'Articulo', anchoUtil).forEach(l => {
+      ctx.fillText(l, pad, y);
+      y += 17;
+    });
+    dibujarFilaPar(`${c} x ${formatoMoneda(pu)}`, formatoMoneda(c * pu), false, 13);
+    y += 2;
+  });
+
+  dibujarLineaPunteada();
+
+  // Totales
+  dibujarFilaPar('Subtotal:', formatoMoneda(subtotal), false, 14);
+  if (nota.ivaActivo) {
+    dibujarFilaPar('I.V.A. (16%):', formatoMoneda(iva), false, 14);
+  }
+  y += 2;
+  dibujarFilaPar('TOTAL:', formatoMoneda(total), true, 17);
+
+  if (!esCot && anticipo > 0 && saldo > 0.009) {
+    dibujarFilaPar('Abonado:', formatoMoneda(anticipo), false, 14);
+    dibujarFilaPar('SALDO PEND.:', formatoMoneda(saldo), true, 15);
+  }
+
+  if (!esCot && nota.abonos && nota.abonos.length > 1) {
+    dibujarLineaPunteada();
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 12px "Courier New", monospace';
+    ctx.fillText('Historial de abonos:', pad, y);
+    y += 16;
+    ctx.font = '12px "Courier New", monospace';
+    nota.abonos.forEach(a => {
+      ctx.fillText(`• ${a.fecha}: ${formatoMoneda(a.monto)}`, pad, y);
+      y += 15;
+    });
+  }
+
+  if (nota.observaciones) {
+    dibujarLineaPunteada();
+    ctx.textAlign = 'left';
+    ctx.font = '12px "Courier New", monospace';
+    envolverTexto(ctx, `Obs: ${nota.observaciones}`, anchoUtil).forEach(l => {
+      ctx.fillText(l, pad, y);
+      y += 16;
+    });
+  }
+
+  dibujarLineaPunteada();
+
+  // Pie de ticket
+  ctx.textAlign = 'center';
+  ctx.font = '13px "Courier New", monospace';
+  envolverTexto(ctx, cfg.mensaje || 'Gracias por su compra.', anchoUtil).forEach(l => {
+    ctx.fillText(l, ancho / 2, y);
+    y += 17;
+  });
+
+  y += 4;
+  ctx.font = 'bold 14px "Courier New", monospace';
+  const selloEstado = esCot
+    ? '*** COTIZACION ***'
+    : (nota.cancelada ? '*** CANCELADA ***' : (nota.cobrada ? '*** PAGADO ***' : '*** POR COBRAR ***'));
+  ctx.fillText(selloEstado, ancho / 2, y);
+  y += 28;
+
+  // Recortar a la altura real usada
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = ancho;
+  finalCanvas.height = y;
+  finalCanvas.getContext('2d').drawImage(canvas, 0, 0, ancho, y, 0, 0, ancho, y);
+  return finalCanvas;
+}
+
+function imprimirTicket58mm(nota) {
+  const canvas = generarCanvasTicket58mm(nota);
+  const nombreArchivo = `${nota.esCotizacion ? 'Cotizacion_COT-' : 'Ticket_'}${formatoFolio(nota.numero)}.png`;
+
+  canvas.toBlob(async (blob) => {
+    if (!blob) {
+      mostrarToast('⚠️ No se pudo generar la imagen del ticket');
+      return;
+    }
+
+    const file = new File([blob], nombreArchivo, { type: 'image/png' });
+
+    // En iPhone (Safari / PWA): abre el menú compartir nativo para enviar directo a POS-PrinterV1.0 o WhatsApp
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: nombreArchivo,
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    // Respaldo en computadora: descarga la imagen PNG
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    mostrarToast('🖼️ Ticket descargado en imagen PNG');
+  }, 'image/png');
 }
 
 /* ─── COMPARTIR POR WHATSAPP (DESGLOSE MEJORADO) ─── */
